@@ -1,0 +1,87 @@
+# /etc/systemd/system/fnos-tape-monitor.service
+[Unit]
+Description=FnOS Tape Monitor and Safe Archive Staging
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/vol2/1000/APP/tape-monitor
+ExecStart=/usr/bin/python3 /vol2/1000/APP/tape-monitor/tape_monitor.py
+Environment=TAPE_MONITOR_HOST=0.0.0.0
+Environment=TAPE_MONITOR_PORT=19092
+Environment=TAPE_MONITOR_ALLOWED_NETWORKS=127.0.0.0/8,::1/128
+Environment=TAPE_MONITOR_CACHE_SECONDS=8
+Environment=TAPE_MONITOR_COMMAND_TIMEOUT=5
+Environment=TAPE_MONITOR_APP_DIR=/vol2/1000/APP/tape-monitor
+Environment=TAPE_MONITOR_STAGING_DIR=/vol2/1000/APP/tape-monitor/staging
+Environment=TAPE_MONITOR_MAX_FILE_BYTES=214748364800
+Environment=TAPE_MONITOR_MAX_TOTAL_BYTES=1099511627776
+Environment=TAPE_MONITOR_MIN_FREE_BYTES=10737418240
+Environment=TAPE_MONITOR_LTFS_MOUNT=/mnt/tape-ltfs
+Environment=TAPE_MONITOR_BROWSE_LIMIT=1000
+Environment=TAPE_MONITOR_JOBS_DIR=/vol2/1000/APP/tape-monitor/jobs
+Environment=TAPE_MONITOR_ARCHIVE_WORKER=/vol2/1000/APP/tape-monitor/tape_archive_worker.py
+Environment=TAPE_MONITOR_EJECT_WORKER=/vol2/1000/APP/tape-monitor/tape_eject_worker.py
+Environment=TAPE_MONITOR_FORMAT_WORKER=/vol2/1000/APP/tape-monitor/tape_format_worker.py
+Environment=TAPE_MONITOR_VERIFY_WORKER=/vol2/1000/APP/tape-monitor/tape_verify_worker.py
+Environment=TAPE_MONITOR_DELETE_WORKER=/vol2/1000/APP/tape-monitor/tape_delete_worker.py
+Environment=TAPE_MONITOR_REGISTER_WORKER=/vol2/1000/APP/tape-monitor/tape_stage_register_worker.py
+Environment=TAPE_MONITOR_FORMAT_STATE=/vol2/1000/APP/tape-monitor/jobs/tape-format.json
+Environment=TAPE_MONITOR_VERIFY_STATE=/vol2/1000/APP/tape-monitor/jobs/tape-verify.json
+Environment=TAPE_MONITOR_DELETE_STATE=/vol2/1000/APP/tape-monitor/jobs/tape-delete.json
+Environment=TAPE_MONITOR_REGISTER_STATE=/vol2/1000/APP/tape-monitor/jobs/staging-register.json
+Environment=TAPE_MONITOR_CHECKSUM_DIR=/vol2/1000/APP/tape-monitor/checksums
+Environment=TAPE_MONITOR_EXPECTED_DRIVE_SERIAL=REPLACE_WITH_DRIVE_SERIAL
+Environment=TAPE_MONITOR_LTFS_SERVICE=fnos-tape-ltfs.service
+Environment=TAPE_MONITOR_MAINTENANCE_FLAG=/run/fnos-tape-monitor.maintenance
+Environment=TAPE_MONITOR_OPERATION_LOCK=/run/fnos-tape-operation.lock
+Environment=TAPE_MONITOR_FAULT_STATE=/vol2/1000/APP/tape-monitor/diagnostics/current-fault.json
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/vol2/1000/APP/tape-monitor/staging /vol2/1000/APP/tape-monitor/jobs /vol2/1000/APP/tape-monitor/checksums /run
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/fnos-tape-monitor.service.d/90-directory-delete-v2-state.conf
+[Service]
+Environment=TAPE_MONITOR_DELETE_STATE=/vol2/1000/APP/tape-monitor/jobs/tape-delete-v2.json
+
+# /etc/systemd/system/fnos-tape-monitor.service.d/91-directory-delete-v3-state.conf
+[Service]
+Environment=TAPE_MONITOR_DELETE_STATE=/vol2/1000/APP/tape-monitor/jobs/tape-delete-v3.json
+
+# /etc/systemd/system/fnos-tape-monitor.service.d/92-trusted-origin.conf
+[Service]
+Environment=TAPE_MONITOR_TRUSTED_ORIGINS=https://tape.example.com
+
+# /etc/systemd/system/fnos-tape-monitor.service.d/93-upload-limit.conf
+[Service]
+Environment=TAPE_MONITOR_MAX_FILE_BYTES=858993459200
+
+# /etc/systemd/system/fnos-tape-monitor.service.d/94-playback-cache.conf
+[Service]
+Environment=TAPE_MONITOR_PLAYBACK_DISK_CACHE=1
+Environment=TAPE_MONITOR_PLAYBACK_DISK_CACHE_REQUIRED=1
+Environment=TAPE_MONITOR_PLAYBACK_CACHE_DIR=/vol2/1000/APP/tape-monitor/playback-cache
+Environment=TAPE_MONITOR_PLAYBACK_CACHE_IDLE_SECONDS=21600
+Environment=TAPE_MONITOR_PLAYBACK_PRIVATE_CACHE_MAX_AGE_SECONDS=172800
+Environment=TAPE_MONITOR_PLAYBACK_TOKEN_TTL_SECONDS=172800
+Environment=TAPE_MONITOR_PLAYBACK_CACHE_CHUNK_BYTES=8388608
+Environment=TAPE_MONITOR_PLAYBACK_CACHE_SEEK_THRESHOLD_BYTES=67108864
+Environment=TAPE_MONITOR_PLAYBACK_CACHE_MAX_BYTES=549755813888
+Environment=TAPE_MONITOR_PLAYBACK_CACHE_RESERVE_BYTES=21474836480
+ReadWritePaths=/vol2/1000/APP/tape-monitor/playback-cache

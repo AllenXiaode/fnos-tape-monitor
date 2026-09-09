@@ -1,0 +1,158 @@
+{
+  "inventory_date": "2026-09-09",
+  "timezone": "Asia/Shanghai",
+  "scope": "Read-only deployed application source and LTFS helper inventory; no media or secret content included.",
+  "environment_key_count": 88,
+  "main_process_explicit_key_count": 40,
+  "source_location_notes": {
+    "application": "deployed FnOS tape-monitor application directory",
+    "ltfs_helpers": "/usr/local/sbin"
+  },
+  "files": [
+    {
+      "name": "README.md",
+      "component": "application",
+      "sha256": "bf916bac8f5e8b1146baf7dbff7762408bcd4c1efe0e41f34847713b0c90cee1"
+    },
+    {
+      "name": "archive_root.py",
+      "component": "application",
+      "sha256": "03ad08a8577e44bd06c52bdb7436130fd9a74631e687062bd91a6a6a9f0fb545"
+    },
+    {
+      "name": "archive_verification.py",
+      "component": "application",
+      "sha256": "e1dfdf911dbb1fe2f64c343a392b46ea0bc1b351f8afefaf7edacd6f0fb5c1ec"
+    },
+    {
+      "name": "fnos-ltfs-mount.py",
+      "component": "ltfs-helper",
+      "sha256": "402ba4f1777d77aa370ffbf0b363ebe80143b2c14f9d8f3db33fb8bece415d66"
+    },
+    {
+      "name": "fnos-ltfs-wait.py",
+      "component": "ltfs-helper",
+      "sha256": "65ef87006366a3b7cf6b08069bc33a0f973082d4ae1e36820c8b90a5cbfe110b"
+    },
+    {
+      "name": "index.html",
+      "component": "application",
+      "sha256": "d9d0d4ccdfef9ccc3ccc8b6c1a08655cf666a46db02bc6f9d551ac9e230ee394"
+    },
+    {
+      "name": "ltfs_physical_read.py",
+      "component": "application",
+      "sha256": "4a8574701dbff199d4f853197b9d525cfc1ada2a6f712b3c8288e2c09e1066f1"
+    },
+    {
+      "name": "play.html",
+      "component": "application",
+      "sha256": "c08394f92f2d128aad4018269dc2a3735fd18615ac59b27348540584f18a8ae2"
+    },
+    {
+      "name": "play.js",
+      "component": "application",
+      "sha256": "73bfe2db0b778f439e93f22afda2c87d8d29de373b839d1ba6e1c19c05e1b6b7"
+    },
+    {
+      "name": "proof_namespace_runtime.py",
+      "component": "application",
+      "sha256": "d6454caa1054b1dc59aea134ab80cc4587ecab5237ff920c985784daeade68b6"
+    },
+    {
+      "name": "staging_cleanup.py",
+      "component": "application",
+      "sha256": "97f842060ee356440ddf8f6d3b63aa8a96bf713fabd3c4403ab780a28cdbe254"
+    },
+    {
+      "name": "staging_paths.py",
+      "component": "application",
+      "sha256": "189518811625f106c169597c1cc56d52466d01253b8dbe2b9e5d947f93e60764"
+    },
+    {
+      "name": "tape_archive_root_worker.py",
+      "component": "application",
+      "sha256": "df42305d80e4a0d04c8abc1c02d60348537406ade817b6a52b819f0702cdaff6"
+    },
+    {
+      "name": "tape_archive_worker.py",
+      "component": "application",
+      "sha256": "c399d164be31fcdb70c36e9259e6b2a5f17e5edbe7360314cbb2bf72fee28594"
+    },
+    {
+      "name": "tape_capacity.py",
+      "component": "application",
+      "sha256": "75a5b63d9301e727ee1445a9e0ccd5422e252943de054bfb8835e01825207111"
+    },
+    {
+      "name": "tape_catalog.py",
+      "component": "application",
+      "sha256": "f641914dcb7d11bdf41c33236db4fc48c8b990ed6942c780cd6db9da20b19fdf"
+    },
+    {
+      "name": "tape_delete_worker.py",
+      "component": "application",
+      "sha256": "dccd840e80ede70fd340bed80d0de5b7aa36feced56d1a079a65c599622bb123"
+    },
+    {
+      "name": "tape_directory_delete.py",
+      "component": "application",
+      "sha256": "b70135f80e5ba716214e68f6374878ceec6b106685acd3f6ba1694e64c2ebeb8"
+    },
+    {
+      "name": "tape_directory_download.py",
+      "component": "application",
+      "sha256": "808fe1a4c15805b5646a591123375bb74ddf5da4607021dd7e08fd297fe700ad"
+    },
+    {
+      "name": "tape_eject_worker.py",
+      "component": "application",
+      "sha256": "23bd29f5ecc1c0795d920cea6d7bc5ff30ef5bff9b44faecfb6091adad53cd81"
+    },
+    {
+      "name": "tape_folder_import_worker.py",
+      "component": "application",
+      "sha256": "70331b32d00df97fa860036937fcf07dd44cb210e61c7d0103b4280b0a8f618a"
+    },
+    {
+      "name": "tape_format_worker.py",
+      "component": "application",
+      "sha256": "ef1935144c960d7f64fce2c8422b58210a49f40f4ab7271d4d320a381f363816"
+    },
+    {
+      "name": "tape_label.py",
+      "component": "application",
+      "sha256": "2513672d967f4b16e93632e62c08f2ad4e4bd58196306aa7a58351f01f12d578"
+    },
+    {
+      "name": "tape_monitor.py",
+      "component": "application",
+      "sha256": "217e4affd775f4310dc42f3ce90ec417884ebbd917b83c3c86c80bb77bd896a9"
+    },
+    {
+      "name": "tape_namespace_probe.py",
+      "component": "application",
+      "sha256": "1b0f772d912271c1a27ce0fe3d74d45ab86dde1bcfeb62cba4b55ff34ba35452"
+    },
+    {
+      "name": "tape_reload_worker.py",
+      "component": "application",
+      "sha256": "064a67c906cf80fb0c0510a94b94980828d6f2bfdea3b3dc274b4f8752344b1f"
+    },
+    {
+      "name": "tape_stage_register_worker.py",
+      "component": "application",
+      "sha256": "757a902f28b9724991aa7fb86d36437f79c6dd30dbd9c948e9ea302a187f6de7"
+    },
+    {
+      "name": "tape_staging_cleanup_worker.py",
+      "component": "application",
+      "sha256": "3a0b0c3f0f29145b21527f01353bf0a97f54a7faf054f604172da56bb82e7452"
+    },
+    {
+      "name": "tape_verify_worker.py",
+      "component": "application",
+      "sha256": "c0bfe8aea295e6d671d94bbb6a8893b0798c20897fd321668695598d63ce851d"
+    }
+  ]
+}

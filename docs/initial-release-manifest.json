@@ -1,0 +1,389 @@
+{
+  "date": "2026-09-09",
+  "baseline": "deployed tape_capacity_release_20260908",
+  "sanitization": [
+    "Deployment domain replaced with example domain",
+    "Drive serial replaced with required configuration placeholder",
+    "Test LAN addresses use a generic private subnet; real server addresses are removed",
+    "Application and service network defaults are loopback only",
+    "Cover brand uses Tape Archive"
+  ],
+  "files": [
+    {
+      "path": "app/archive_root.py",
+      "origin": "deployed-source",
+      "source_sha256": "03ad08a8577e44bd06c52bdb7436130fd9a74631e687062bd91a6a6a9f0fb545",
+      "repository_sha256": "03ad08a8577e44bd06c52bdb7436130fd9a74631e687062bd91a6a6a9f0fb545"
+    },
+    {
+      "path": "app/archive_verification.py",
+      "origin": "deployed-source",
+      "source_sha256": "e1dfdf911dbb1fe2f64c343a392b46ea0bc1b351f8afefaf7edacd6f0fb5c1ec",
+      "repository_sha256": "e1dfdf911dbb1fe2f64c343a392b46ea0bc1b351f8afefaf7edacd6f0fb5c1ec"
+    },
+    {
+      "path": "app/artplayer.LICENSE.txt",
+      "origin": "deployed-source",
+      "source_sha256": "32c654cbe87c5d0bf35a6c382991fad99be3c2c78154bc6d430d701fc6f0565e",
+      "repository_sha256": "32c654cbe87c5d0bf35a6c382991fad99be3c2c78154bc6d430d701fc6f0565e"
+    },
+    {
+      "path": "app/artplayer.js",
+      "origin": "deployed-source",
+      "source_sha256": "f1db1fa3406aa6d41baa7c554749429a8e79f99d56a794bde23345eb9c07573f",
+      "repository_sha256": "f1db1fa3406aa6d41baa7c554749429a8e79f99d56a794bde23345eb9c07573f"
+    },
+    {
+      "path": "app/hls.LICENSE.txt",
+      "origin": "deployed-source",
+      "source_sha256": "ca8773cf798c7ed997d4dd7c8e23c348699f8d5b7462636694cc14de6cda12db",
+      "repository_sha256": "ca8773cf798c7ed997d4dd7c8e23c348699f8d5b7462636694cc14de6cda12db"
+    },
+    {
+      "path": "app/hls.min.js",
+      "origin": "deployed-source",
+      "source_sha256": "afcde07437ec84b072fe8782e772ceb5046eac751b2719f73ae0d83d763bc3f5",
+      "repository_sha256": "afcde07437ec84b072fe8782e772ceb5046eac751b2719f73ae0d83d763bc3f5"
+    },
+    {
+      "path": "app/index.html",
+      "origin": "deployed-source",
+      "source_sha256": "d9d0d4ccdfef9ccc3ccc8b6c1a08655cf666a46db02bc6f9d551ac9e230ee394",
+      "repository_sha256": "71290d8c23cc4a5c50ddd6c9d6062e84a7372c187c6cac24fbaa485520e742f3"
+    },
+    {
+      "path": "app/ltfs_physical_read.py",
+      "origin": "deployed-source",
+      "source_sha256": "4a8574701dbff199d4f853197b9d525cfc1ada2a6f712b3c8288e2c09e1066f1",
+      "repository_sha256": "4a8574701dbff199d4f853197b9d525cfc1ada2a6f712b3c8288e2c09e1066f1"
+    },
+    {
+      "path": "app/play.html",
+      "origin": "deployed-source",
+      "source_sha256": "c08394f92f2d128aad4018269dc2a3735fd18615ac59b27348540584f18a8ae2",
+      "repository_sha256": "c08394f92f2d128aad4018269dc2a3735fd18615ac59b27348540584f18a8ae2"
+    },
+    {
+      "path": "app/play.js",
+      "origin": "deployed-source",
+      "source_sha256": "73bfe2db0b778f439e93f22afda2c87d8d29de373b839d1ba6e1c19c05e1b6b7",
+      "repository_sha256": "73bfe2db0b778f439e93f22afda2c87d8d29de373b839d1ba6e1c19c05e1b6b7"
+    },
+    {
+      "path": "app/proof_namespace_runtime.py",
+      "origin": "deployed-source",
+      "source_sha256": "d6454caa1054b1dc59aea134ab80cc4587ecab5237ff920c985784daeade68b6",
+      "repository_sha256": "d6454caa1054b1dc59aea134ab80cc4587ecab5237ff920c985784daeade68b6"
+    },
+    {
+      "path": "app/qrcode-LICENSE.txt",
+      "origin": "deployed-source",
+      "source_sha256": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c",
+      "repository_sha256": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c"
+    },
+    {
+      "path": "app/qrcode.js",
+      "origin": "deployed-source",
+      "source_sha256": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780",
+      "repository_sha256": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780"
+    },
+    {
+      "path": "app/qrcode_UTF8.js",
+      "origin": "deployed-source",
+      "source_sha256": "e522d64003b332e29271fdce4993ed3ae2934c8947f41654bd324ddcfa2de301",
+      "repository_sha256": "e522d64003b332e29271fdce4993ed3ae2934c8947f41654bd324ddcfa2de301"
+    },
+    {
+      "path": "app/staging_cleanup.py",
+      "origin": "deployed-source",
+      "source_sha256": "97f842060ee356440ddf8f6d3b63aa8a96bf713fabd3c4403ab780a28cdbe254",
+      "repository_sha256": "97f842060ee356440ddf8f6d3b63aa8a96bf713fabd3c4403ab780a28cdbe254"
+    },
+    {
+      "path": "app/staging_paths.py",
+      "origin": "deployed-source",
+      "source_sha256": "189518811625f106c169597c1cc56d52466d01253b8dbe2b9e5d947f93e60764",
+      "repository_sha256": "189518811625f106c169597c1cc56d52466d01253b8dbe2b9e5d947f93e60764"
+    },
+    {
+      "path": "app/tape_archive_root_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "df42305d80e4a0d04c8abc1c02d60348537406ade817b6a52b819f0702cdaff6",
+      "repository_sha256": "df42305d80e4a0d04c8abc1c02d60348537406ade817b6a52b819f0702cdaff6"
+    },
+    {
+      "path": "app/tape_archive_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "c399d164be31fcdb70c36e9259e6b2a5f17e5edbe7360314cbb2bf72fee28594",
+      "repository_sha256": "c399d164be31fcdb70c36e9259e6b2a5f17e5edbe7360314cbb2bf72fee28594"
+    },
+    {
+      "path": "app/tape_capacity.py",
+      "origin": "deployed-source",
+      "source_sha256": "75a5b63d9301e727ee1445a9e0ccd5422e252943de054bfb8835e01825207111",
+      "repository_sha256": "75a5b63d9301e727ee1445a9e0ccd5422e252943de054bfb8835e01825207111"
+    },
+    {
+      "path": "app/tape_catalog.py",
+      "origin": "deployed-source",
+      "source_sha256": "f641914dcb7d11bdf41c33236db4fc48c8b990ed6942c780cd6db9da20b19fdf",
+      "repository_sha256": "f641914dcb7d11bdf41c33236db4fc48c8b990ed6942c780cd6db9da20b19fdf"
+    },
+    {
+      "path": "app/tape_delete_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "dccd840e80ede70fd340bed80d0de5b7aa36feced56d1a079a65c599622bb123",
+      "repository_sha256": "dccd840e80ede70fd340bed80d0de5b7aa36feced56d1a079a65c599622bb123"
+    },
+    {
+      "path": "app/tape_directory.html",
+      "origin": "deployed-source",
+      "source_sha256": "fb442721692fa36a05a362fed177508b6754340a7f586288a572b298921790d3",
+      "repository_sha256": "fb442721692fa36a05a362fed177508b6754340a7f586288a572b298921790d3"
+    },
+    {
+      "path": "app/tape_directory_delete.py",
+      "origin": "deployed-source",
+      "source_sha256": "b70135f80e5ba716214e68f6374878ceec6b106685acd3f6ba1694e64c2ebeb8",
+      "repository_sha256": "b70135f80e5ba716214e68f6374878ceec6b106685acd3f6ba1694e64c2ebeb8"
+    },
+    {
+      "path": "app/tape_directory_download.py",
+      "origin": "deployed-source",
+      "source_sha256": "808fe1a4c15805b5646a591123375bb74ddf5da4607021dd7e08fd297fe700ad",
+      "repository_sha256": "808fe1a4c15805b5646a591123375bb74ddf5da4607021dd7e08fd297fe700ad"
+    },
+    {
+      "path": "app/tape_eject_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "23bd29f5ecc1c0795d920cea6d7bc5ff30ef5bff9b44faecfb6091adad53cd81",
+      "repository_sha256": "23bd29f5ecc1c0795d920cea6d7bc5ff30ef5bff9b44faecfb6091adad53cd81"
+    },
+    {
+      "path": "app/tape_folder_import_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "70331b32d00df97fa860036937fcf07dd44cb210e61c7d0103b4280b0a8f618a",
+      "repository_sha256": "70331b32d00df97fa860036937fcf07dd44cb210e61c7d0103b4280b0a8f618a"
+    },
+    {
+      "path": "app/tape_format_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "ef1935144c960d7f64fce2c8422b58210a49f40f4ab7271d4d320a381f363816",
+      "repository_sha256": "84f5d8a45f72fb214a6e1357cf79a0571dfbcc2d1e1f293c0c14c4f64217b14a"
+    },
+    {
+      "path": "app/tape_label.py",
+      "origin": "deployed-source",
+      "source_sha256": "2513672d967f4b16e93632e62c08f2ad4e4bd58196306aa7a58351f01f12d578",
+      "repository_sha256": "9f03d1b377a0389b83dc413d85c4cae25e205dd48d47d13259c4fad278481476"
+    },
+    {
+      "path": "app/tape_monitor.py",
+      "origin": "deployed-source",
+      "source_sha256": "217e4affd775f4310dc42f3ce90ec417884ebbd917b83c3c86c80bb77bd896a9",
+      "repository_sha256": "07a5a91be66ffcf6abc9068bccaeccf8b9e6ee2c8acd9ca4c75906d7a88deacc"
+    },
+    {
+      "path": "app/tape_namespace_probe.py",
+      "origin": "deployed-source",
+      "source_sha256": "1b0f772d912271c1a27ce0fe3d74d45ab86dde1bcfeb62cba4b55ff34ba35452",
+      "repository_sha256": "1b0f772d912271c1a27ce0fe3d74d45ab86dde1bcfeb62cba4b55ff34ba35452"
+    },
+    {
+      "path": "app/tape_reload_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "064a67c906cf80fb0c0510a94b94980828d6f2bfdea3b3dc274b4f8752344b1f",
+      "repository_sha256": "064a67c906cf80fb0c0510a94b94980828d6f2bfdea3b3dc274b4f8752344b1f"
+    },
+    {
+      "path": "app/tape_stage_register_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "757a902f28b9724991aa7fb86d36437f79c6dd30dbd9c948e9ea302a187f6de7",
+      "repository_sha256": "757a902f28b9724991aa7fb86d36437f79c6dd30dbd9c948e9ea302a187f6de7"
+    },
+    {
+      "path": "app/tape_staging_cleanup_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "3a0b0c3f0f29145b21527f01353bf0a97f54a7faf054f604172da56bb82e7452",
+      "repository_sha256": "3a0b0c3f0f29145b21527f01353bf0a97f54a7faf054f604172da56bb82e7452"
+    },
+    {
+      "path": "app/tape_verify_worker.py",
+      "origin": "deployed-source",
+      "source_sha256": "c0bfe8aea295e6d671d94bbb6a8893b0798c20897fd321668695598d63ce851d",
+      "repository_sha256": "c0bfe8aea295e6d671d94bbb6a8893b0798c20897fd321668695598d63ce851d"
+    },
+    {
+      "path": "deploy/host/fnos-ltfs-mount.py",
+      "origin": "deployed-source",
+      "source_sha256": "402ba4f1777d77aa370ffbf0b363ebe80143b2c14f9d8f3db33fb8bece415d66",
+      "repository_sha256": "bf414560a0d725e639561272eabbcba92f0b0fb3e461fda45883570d15b34ac6"
+    },
+    {
+      "path": "deploy/host/fnos-ltfs-wait.py",
+      "origin": "deployed-source",
+      "source_sha256": "65ef87006366a3b7cf6b08069bc33a0f973082d4ae1e36820c8b90a5cbfe110b",
+      "repository_sha256": "65ef87006366a3b7cf6b08069bc33a0f973082d4ae1e36820c8b90a5cbfe110b"
+    },
+    {
+      "path": "deploy/host/fnos-tape.modules.conf",
+      "origin": "deployed-source",
+      "source_sha256": "f016728ba7d963b525350a03a03c57ef21138afcc70597dc2cf5940d6407243e",
+      "repository_sha256": "f016728ba7d963b525350a03a03c57ef21138afcc70597dc2cf5940d6407243e"
+    },
+    {
+      "path": "deploy/ltfs/ltfs.conf.example",
+      "origin": "deployed-source",
+      "source_sha256": "a10502d8429a343e4a75b91a38ab00d50b13c6ed7c4535a7ca1fda7c43eb074e",
+      "repository_sha256": "d186cf4578410101b97c8caf1e22857303b949b620a63d896cc56845cc7f4c4a"
+    },
+    {
+      "path": "deploy/ltfs/ltfs.conf.local.example",
+      "origin": "deployed-source",
+      "source_sha256": "f19e2ef8e83d4ad9e0794198d2774f2acfb23fb4becc6da9d5f95bd9847ca423",
+      "repository_sha256": "ffc3f4a6c5fb0f01238a0ff0f5511da7fac828da25be2ec2b83bc8dd3ee91c3f"
+    },
+    {
+      "path": "deploy/systemd/fnos-tape-ltfs.service.example",
+      "origin": "deployed-source",
+      "source_sha256": "d1378ba26f03f37eda274620bbda39e39143c053dad8ceb0a5e69a5ef30284b1",
+      "repository_sha256": "1ec4ab04de732daac3cb44e81a663205cfddd356d305168a52151ba17752f5e5"
+    },
+    {
+      "path": "deploy/systemd/fnos-tape-monitor.service.example",
+      "origin": "deployed-source",
+      "source_sha256": "c275ea54b53e24a3b29b01ab72fdc29f51f536d8ccdfd8b77fb66d3a774328ae",
+      "repository_sha256": "ceadd7eceacccaec4e9609e776500ce4ff26959094119bb620d9fa04bb4bce37"
+    },
+    {
+      "path": "app/test_archive_root_prepare.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "944b3b4ec87124adccba5e6894b077571925478a73abfcf21daf153ec5d36738"
+    },
+    {
+      "path": "app/test_archive_workflow.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "aa31e2b77566ff592395329506f6b51aece38bdb6e23250edaf52426014022c2"
+    },
+    {
+      "path": "app/test_auto_mount_known_media.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "23c11f5b9ebc661b186288356613517c4a752af606c8d94083ea56864234c0d3"
+    },
+    {
+      "path": "app/test_batch_autocleanup.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "5913ab1d2861ae071cc84d2775ed5adc3ad64ebd2c1086d593fc46b57198986e"
+    },
+    {
+      "path": "app/test_batch_workflow.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "5f23a7a8e86f76db066418058bd1b23ff18fa1131e5b41d85e744e38c495a8c2"
+    },
+    {
+      "path": "app/test_concurrent_registration.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "0a791831739eb23690afa9162973465e6bfb60c2e465e24eb2fa3f66883ebce9"
+    },
+    {
+      "path": "app/test_directory_staging.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "8596688bb758cc50d58ae0c599046772ce83d1277b7c77e4427df5bb60f378cb"
+    },
+    {
+      "path": "app/test_fmp4_remux.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "a6a4a8c72b79276bda5b060da0c72161212776c608cc911869fbcd6e03554be5"
+    },
+    {
+      "path": "app/test_force_gpu_fallback.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "8cc61b5882ca679fbdfc41b7ec5123dd02b57945bc8f2c7aab78df0b401d5cd5"
+    },
+    {
+      "path": "app/test_import_compression_api.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "6d5949233fe506358382450b2db1229db90ea666f04cdce690a7aee46447602d"
+    },
+    {
+      "path": "app/test_import_limits_and_zip_name.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "c5d2a02e57ff34fa640e5265cc0906771dc2df5faa59de8b89318d44652fa1d3"
+    },
+    {
+      "path": "app/test_lan_remux.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "24f11dcdbd7f9d084d35ca28a810834e9b602828418c41fea8a7d57d21de92a2"
+    },
+    {
+      "path": "app/test_offline_staging_cleanup.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "2eda600437aa13bccc84d72e9e577d52fd25096ecbc96a85dcb447e8203c398d"
+    },
+    {
+      "path": "app/test_per_file_verify.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "de25620d32d6b9fe067af28e208eecb49c6b81eaf932fcbc3d64249d3566ee32"
+    },
+    {
+      "path": "app/test_playback_security.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "6925df0c9f78fc1d6abb3d1cbd6d13bbe977dd00a139933ae0c5ab210266d7e2"
+    },
+    {
+      "path": "app/test_register_request_guard.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "d6e6bd087cd5ce0d13015d1ad5ad549452b3c3a879097da4f2bdf0fa48e7dea1"
+    },
+    {
+      "path": "app/test_tape_capacity.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "95c76caa79664c5840b92ad204ec7eae782dd728a9dcd28d594d2f918160af89"
+    },
+    {
+      "path": "app/test_tape_capacity_worker.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "aa6e4dd50c2b4e6781146de0898c36f6cfe086dbe3383b0bae06bb3fc6427470"
+    },
+    {
+      "path": "app/test_tape_playback.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "83933772b5d37b847281f0e202ece81effb0fad9cf2262cb7bb83e4a8317388b"
+    },
+    {
+      "path": "app/test_tape_reload.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "3c79d39ca0a812a7b2d737d38db5a32ec68f9bb603d7b9689e8e8d0aff902c7c"
+    },
+    {
+      "path": "app/test_task_pause.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "757b97c80fb0ca8c74a7390374e9e15aaeec31067436fad64ad242d67c50e93a"
+    },
+    {
+      "path": "app/test_zip_compression_profiles.py",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "9778a08a81d3d5e3e9f2330d3c0f5585ce0ee14449c5f891231c19e487a98343"
+    },
+    {
+      "path": "app/test_archive_sidebar_ui.js",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "83329bed3b09c264531949b73afa6a9a7a41eb91669857b757d8605b0dae9d3c"
+    },
+    {
+      "path": "app/test_verify_progress_ui.js",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "d54cc0a99d966bc7047d153c64b426b5afbf5d6ea0675d0ba35dc7063d9d0b0a"
+    },
+    {
+      "path": "app/test_batch_workflow_ui.js",
+      "origin": "deployed-release-tests",
+      "repository_sha256": "7275201a7cdb110454ab9e7c35882b2039df3e829e0f4ac559959889b287f55b"
+    },
+    {
+      "path": "app/Apache-2.0.txt",
+      "origin": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "repository_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+# Automatically generated LTFS configuration file for Linux.
+# Edit this file to add or remove tape driver plugins and I/O
+# schedulers or to change default settings.
+#
+# To make configuration changes that will persist across software
+# updates, edit ltfs.conf.local instead of this file.
+
+# Tape device plugins
+# Syntax: plugin tape PLUGIN-NAME PLUGIN-PATH
+# The PLUGIN-PATH may contain spaces.
+
+plugin tape sg /opt/ltfs/lib/ltfs/libtape-sg.so
+plugin tape file /opt/ltfs/lib/ltfs/libtape-file.so
+plugin tape itdtimg /opt/ltfs/lib/ltfs/libtape-itdtimg.so
+
+# I/O scheduler plugins
+# Syntax: plugin iosched PLUGIN-NAME PLUGIN-PATH
+# The PLUGIN-PATH may contain spaces.
+plugin iosched unified /opt/ltfs/lib/ltfs/libiosched-unified.so
+plugin iosched fcfs /opt/ltfs/lib/ltfs/libiosched-fcfs.so
+
+# Key Manager Interface plugins
+# Syntax: plugin kmi PLUGIN-NAME PLUGIN-PATH
+# The PLUGIN-PATH may contain spaces.
+plugin kmi flatfile /opt/ltfs/lib/ltfs/libkmi-flatfile.so
+plugin kmi simple /opt/ltfs/lib/ltfs/libkmi-simple.so
+
+# Default plugins
+# Syntax: default PLUGIN-TYPE PLUGIN-NAME
+# The PLUGIN-NAME must be one of those defined using a "tape", "iosched" or "kmi" line.
+# For a PLUGIN-TYPE of iosched, the special "none" name may be used to indicate that
+# no I/O scheduler should be used by default.
+default tape sg
+default iosched unified
+default kmi none
+
+# Default mount options
+# Syntax: option MODE MOUNT-OPTION
+
+# Include the local settings file. That file is not overwritten when a newer
+# version of LTFS is installed.
+include /opt/ltfs/etc/ltfs.conf.local

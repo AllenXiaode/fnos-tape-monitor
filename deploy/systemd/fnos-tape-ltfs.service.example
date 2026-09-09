@@ -1,0 +1,30 @@
+# /etc/systemd/system/fnos-tape-ltfs.service
+# /etc/systemd/system/fnos-tape-ltfs.service
+[Unit]
+Description=FnOS LTFS Mount for IBM ULTRIUM-HH6 REPLACE_WITH_DRIVE_SERIAL
+After=local-fs.target
+Before=fnos-tape-monitor.service
+ConditionPathExists=/dev/fuse
+ConditionPathExists=/usr/local/bin/ltfs
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0022
+ExecStartPre=/usr/bin/install -d -m 0755 /mnt/tape-ltfs
+ExecStartPre=/usr/bin/install -d -m 0755 /var/lib/fnos-tape-ltfs/work
+ExecStart=/usr/bin/python3 /usr/local/sbin/fnos-ltfs-mount.py
+ExecStartPost=/usr/bin/python3 /usr/local/sbin/fnos-ltfs-wait.py /mnt/tape-ltfs 300 $MAINPID
+ExecStop=-/usr/bin/fusermount -u /mnt/tape-ltfs
+TimeoutStartSec=330
+TimeoutStopSec=900
+KillSignal=SIGINT
+KillMode=mixed
+Restart=no
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

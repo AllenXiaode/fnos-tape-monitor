@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<link rel="icon" href="data:,">
+<title>Allen Tape Catalog</title>
+<style>
+:root{--ink:#151515;--muted:#6f6f6f;--line:#dedede;--soft:#f4f4f4;--blue:#0f62fe;--blue-soft:#edf4ff;--green:#198038;--white:#fff}*{box-sizing:border-box}html{background:#f7f7f7;color:var(--ink);font-family:"Helvetica Neue","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif}body{margin:0}.topbar{height:56px;background:#161616;color:#fff;display:flex;align-items:center;padding:0 clamp(18px,4vw,54px);gap:12px}.brand{font-size:15px;font-weight:700;letter-spacing:.02em}.brand span{color:#78a9ff}.readonly{margin-left:auto;color:#a7f0ba;font:12px ui-monospace,SFMono-Regular,Menlo,monospace}.readonly:before{content:"";display:inline-block;width:7px;height:7px;background:#42be65;margin-right:7px}.page{max-width:1120px;margin:0 auto;padding:clamp(24px,5vw,56px) clamp(16px,4vw,36px) 64px}.eyebrow{font:700 11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--blue);letter-spacing:.15em;text-transform:uppercase}.hero{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,.7fr);gap:1px;background:var(--line);border:1px solid var(--line);margin-top:14px}.hero-main,.hero-side{background:var(--white);padding:clamp(24px,4vw,42px)}h1{font:750 clamp(31px,6vw,58px)/.98 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:-.055em;margin:0 0 18px;overflow-wrap:anywhere}.volume{font-size:16px;font-weight:650}.serial{margin-top:8px;color:var(--muted);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}.hero-side{display:grid;grid-template-columns:1fr 1fr;gap:22px 14px;align-content:center}.stat strong{display:block;font:650 23px/1 ui-monospace,SFMono-Regular,Menlo,monospace}.stat span{display:block;margin-top:7px;color:var(--muted);font-size:11px}.sync{grid-column:1/-1;padding-top:18px;border-top:1px solid var(--line);font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.catalog{background:var(--white);border:1px solid var(--line);margin-top:24px}.catalog-head{display:flex;gap:12px;align-items:center;padding:18px;border-bottom:1px solid var(--line);flex-wrap:wrap}.catalog-title{font-size:18px;font-weight:700;margin-right:auto}.search{height:40px;width:min(350px,100%);border:1px solid #8d8d8d;padding:0 12px;background:#fff;color:var(--ink);outline:none}.search:focus{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}button{height:40px;border:0;background:#393939;color:#fff;padding:0 14px;font-weight:650;cursor:pointer}button:hover{background:#4c4c4c}.copy{background:var(--blue)}.copy:hover{background:#0043ce}.tree-wrap{padding:14px 18px 24px;min-height:180px}.tree{font-size:14px}.tree details{margin:2px 0}.tree summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;min-height:34px;padding:5px 8px;border-left:2px solid transparent}.tree summary::-webkit-details-marker{display:none}.tree summary:before{content:"›";display:inline-grid;place-items:center;width:16px;color:var(--blue);font-size:20px;transform-origin:center;transition:transform .12s ease}.tree details[open]>summary:before{transform:rotate(90deg)}.tree summary:hover{background:var(--blue-soft);border-left-color:var(--blue)}.folder-icon{color:#8a6d1d;font-size:15px}.folder-name{font-weight:700;overflow-wrap:anywhere}.folder-count{margin-left:auto;color:var(--muted);font:10px ui-monospace,SFMono-Regular,Menlo,monospace}.children{margin-left:18px;border-left:1px solid var(--line);padding-left:10px}.file{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:start;min-height:31px;padding:6px 8px;color:#393939}.file:hover{background:var(--soft)}.file-icon{color:var(--muted)}.file-name{overflow-wrap:anywhere}.file-size{color:var(--muted);font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;text-align:right}.empty{padding:40px 18px;text-align:center;color:var(--muted)}.search-results{display:grid;gap:1px}.search-result{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:10px;padding:10px 8px;border-bottom:1px solid #eee}.search-result .kind{color:var(--muted);font:10px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}.search-result .path{overflow-wrap:anywhere}.search-result .size{color:var(--muted);font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;text-align:right}.search-note{padding:8px;color:var(--muted);font-size:12px}.footer{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;margin-top:18px;color:var(--muted);font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}.footer>div{min-width:0;max-width:100%;overflow-wrap:anywhere}.footer strong{color:var(--ink)}.fatal{max-width:720px;margin:60px auto;background:#fff;border-left:4px solid #da1e28;padding:28px}.fatal h1{font:700 24px/1.2 system-ui;margin-bottom:10px}@media(max-width:700px){.topbar{padding:0 16px}.hero{grid-template-columns:1fr}.hero-main,.hero-side{padding:24px}.catalog-head{align-items:stretch}.catalog-title{width:100%}.search{width:100%}.tree-wrap{padding:10px 8px 18px}.children{margin-left:10px;padding-left:6px}.folder-count{display:none}.file,.search-result{grid-template-columns:18px minmax(0,1fr)}.search-result{grid-template-columns:52px minmax(0,1fr)}.file-size,.search-result .size{grid-column:2;text-align:left}.readonly{font-size:0}.readonly:after{content:"只读";font-size:11px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="brand"><span>Allen</span> Tape Catalog</div><div class="readonly">只读目录 · 无文件下载</div></header>
+<main class="page" id="app">
+<div class="eyebrow" id="generationEyebrow">LTO · Persistent Catalog</div>
+<section class="hero" aria-labelledby="pageTitle">
+  <div class="hero-main"><h1 id="pageTitle">读取目录…</h1><div class="volume" id="volume">—</div><div class="serial" id="serial">—</div></div>
+  <div class="hero-side">
+    <div class="stat"><strong id="fileCount">—</strong><span>文件</span></div>
+    <div class="stat"><strong id="folderCount">—</strong><span>文件夹</span></div>
+    <div class="stat"><strong id="totalBytes">—</strong><span>目录容量</span></div>
+    <div class="stat"><strong id="generation">—</strong><span>介质代次</span></div>
+    <div class="sync" id="sync">—</div>
+  </div>
+</section>
+<section class="catalog" aria-labelledby="catalogTitle">
+  <div class="catalog-head"><div class="catalog-title" id="catalogTitle">完整目录结构</div><input class="search" id="search" type="search" placeholder="搜索文件夹或文件路径" autocomplete="off"><button type="button" id="toggle">全部展开</button><button type="button" class="copy" id="copy">复制链接</button></div>
+  <div class="tree-wrap"><div class="tree" id="tree"></div><div class="search-results" id="results" hidden></div></div>
+</section>
+<div class="footer"><span><strong>数据来源</strong> · FnOS 持久化磁带 catalog</span><span id="digest">—</span></div>
+</main>
+<script>window.__TAPE_CATALOG__=__CATALOG_DATA_JSON__;</script>
+<script>
+(()=>{
+'use strict';
+const data=window.__TAPE_CATALOG__;
+const $=id=>document.getElementById(id);
+const formatBytes=value=>{const n=Number(value)||0;if(!n)return'0 B';const units=['B','KiB','MiB','GiB','TiB','PiB'];const i=Math.min(units.length-1,Math.floor(Math.log(n)/Math.log(1024)));return`${(n/1024**i).toFixed(i?2:0)} ${units[i]}`};
+const formatTime=value=>{if(!value)return'未记录';const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleString('zh-CN',{hour12:false})};
+const mediaGeneration=media=>{for(const value of[media.volume_personality,media.media_generation,media.volume_name]){const text=String(value??'').trim(),match=text.match(/(?:^|[^A-Z0-9])(?:LTO|ULTRIUM)[\s_-]*(\d{1,2})(?![A-Z0-9])/i),number=match?Number(match[1]):/^\d{1,2}$/.test(text)?Number(text):0;if(number>=1&&number<=20)return`LTO${number}`}return''};
+const fileSize=value=>Number.isSafeInteger(value)&&value>=0?formatBytes(value):'大小未记录';
+const makeNode=(name,path)=>({name,path,dirs:new Map(),files:[]});
+const root=makeNode('','');
+const ensureDir=path=>{let node=root,current=[];for(const part of path.split('/').filter(Boolean)){current.push(part);if(!node.dirs.has(part))node.dirs.set(part,makeNode(part,current.join('/')));node=node.dirs.get(part)}return node};
+for(const folder of data.folders||[])ensureDir(folder);
+const sizesByPath=new Map((data.file_entries||[]).filter(item=>item&&typeof item.path==='string').map(item=>[item.path,item.size]));
+const catalogFiles=(data.files||[]).map(path=>({path,size:sizesByPath.has(path)?sizesByPath.get(path):null}));
+for(const file of catalogFiles){const parts=file.path.split('/').filter(Boolean),name=parts.pop();if(name)ensureDir(parts.join('/')).files.push({name,...file})}
+const sortNode=node=>{node.files.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));for(const child of node.dirs.values())sortNode(child)};sortNode(root);
+const countNode=node=>{let files=node.files.length,folders=node.dirs.size;for(const child of node.dirs.values()){const count=countNode(child);files+=count.files;folders+=count.folders}node.count={files,folders};return node.count};countNode(root);
+const text=(tag,className,value)=>{const el=document.createElement(tag);if(className)el.className=className;el.textContent=value;return el};
+const appendFile=(container,file)=>{const row=document.createElement('div'),size=fileSize(file.size);row.className='file';row.title=`${file.path} · ${size}`;row.append(text('span','file-icon','—'),text('span','file-name',file.name),text('span','file-size',size));container.append(row)};
+const renderNode=(node,depth)=>{const details=document.createElement('details');details.open=depth<2;const summary=document.createElement('summary');summary.append(text('span','folder-icon','▰'),text('span','folder-name',node.name),text('span','folder-count',`${node.count.files} 文件`));details.append(summary);const children=document.createElement('div');children.className='children';for(const child of [...node.dirs.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')))children.append(renderNode(child,depth+1));for(const file of node.files)appendFile(children,file);details.append(children);return details};
+const tree=$('tree');for(const child of [...root.dirs.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')))tree.append(renderNode(child,0));for(const file of root.files)appendFile(tree,file);if(!tree.childElementCount)tree.append(text('div','empty','当前 catalog 未记录在带文件'));
+const media=data.media||{},generation=mediaGeneration(media),tape=String(media.tape_serial||media.media_serial||'未编号').replace(/^(?:FNOS-)?(?:LTO|ULTRIUM)[\s_-]*\d{1,2}(?:[-_\s]+|$)/i,''),title=generation?`${generation}-${tape}`:tape;$('generationEyebrow').textContent=`${generation||'LTO'} · Persistent Catalog`;$('pageTitle').textContent=title;$('volume').textContent=media.volume_name||'未命名磁带';$('serial').textContent=`物理序列号 · ${media.media_serial||'—'}`;$('fileCount').textContent=String(data.file_count||0);$('folderCount').textContent=String(data.folder_count||0);$('totalBytes').textContent=formatBytes(data.total_bytes);$('generation').textContent=generation||'未记录';$('sync').textContent=`目录同步 · ${formatTime(data.catalog_synced_at)}\n页面生成 · ${formatTime(data.generated_at)}`;$('digest').textContent=`目录 SHA-256 · ${data.directory_sha256||'—'}`;document.title=`${title} · Allen Tape Catalog`;
+let expanded=false;$('toggle').addEventListener('click',()=>{expanded=!expanded;document.querySelectorAll('#tree details').forEach(el=>el.open=expanded);$('toggle').textContent=expanded?'全部收起':'全部展开'});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(location.href);$('copy').textContent='已复制'}catch{const input=document.createElement('textarea');input.value=location.href;document.body.append(input);input.select();document.execCommand('copy');input.remove();$('copy').textContent='已复制'}setTimeout(()=>$('copy').textContent='复制链接',1500)});
+const allEntries=[...(data.folders||[]).map(path=>({kind:'目录',path,size:null})),...catalogFiles.map(file=>({kind:'文件',...file}))];
+$('search').addEventListener('input',event=>{const query=event.target.value.trim().toLocaleLowerCase('zh-CN'),results=$('results');if(!query){tree.hidden=false;results.hidden=true;results.replaceChildren();return}const matches=allEntries.filter(item=>item.path.toLocaleLowerCase('zh-CN').includes(query));tree.hidden=true;results.hidden=false;results.replaceChildren();results.append(text('div','search-note',`找到 ${matches.length} 项`));for(const item of matches.slice(0,500)){const row=document.createElement('div');row.className='search-result';row.append(text('span','kind',item.kind),text('span','path',item.path),text('span','size',item.kind==='文件'?fileSize(item.size):''));results.append(row)}if(matches.length>500)results.append(text('div','search-note',`仅显示前 500 项，请继续缩小搜索范围`))});
+})();
+</script>
+</body>
+</html>
