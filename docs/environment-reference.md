@@ -1,8 +1,13 @@
 # 现有环境变量完整索引
 
-本文记录盘点时的生产基线；初始 GitHub 源码已将网络默认值收紧为 loopback，并替换域名/序列号。参见 [初始版本指纹](initial-release-manifest.json)。
+Docker 当前配置以 [`.env.example`](../deploy/docker/.env.example) 和 [Docker 说明](../deploy/docker/README.md) 为准。`READ_ONLY=1` 映射为 `TAPE_MONITOR_READ_ONLY=1`，适用于物理写保护的专用读盘实例；容器内部路径固定，宿主机目录通过 Compose bind mount 配置。默认只映射 `HOME_DIR`（home）与 `STAGING_DIR`（暂存盘）两个宿主机目录，均须填写；其他持久化目录由 home 下的子目录承载。下面的 88 项表是历史原生部署基线，不是当前 Docker 配置表。
 
-基线：2026-09-09 部署源码；**88 个唯一变量，主 Web 进程显式设置 40 个**。源文件位置对应 [源码指纹](source-manifest.json)。这不是建议用户填写 88 项配置的表单。
+独立首次配置页 `/setup` 和常驻设置页 `/#settings` 提供网页名称、二维码域名和单文件大小上限。`SITE_NAME` → `TAPE_MONITOR_SITE_NAME`，默认 `FnOS 磁带归档中心`；`PUBLIC_BASE_URL` → `TAPE_MONITOR_PUBLIC_BASE_URL`，默认 `http://BIND_IP:WEB_PORT`；`MAX_FILE_BYTES` → `TAPE_MONITOR_MAX_FILE_BYTES`。页面保存值优先于环境变量默认值，存放在持久化校验目录的 `.installation-settings.json`。修改 Docker 默认变量需要重建容器；页面保存立即用于新操作。已有旧配置的实例升级后直接进入主界面，旧 `/#install` 书签自动转到设置页。
+
+
+本文记录盘点时的生产基线；初始 GitHub 源码曾将网络默认值收紧为 loopback，并替换域名/序列号。参见历史 [初始版本指纹](history/initial-release-manifest.json)。
+
+基线：2026-09-09 部署源码；**88 个唯一变量，主 Web 进程显式设置 40 个**。源文件位置对应历史 [源码指纹](history/source-manifest.json)。这不是建议用户填写 88 项配置的表单。
 
 “源码默认表达式”是 AST 提取的 `os.environ.get()` 第二个参数；“主进程显式值”来自主服务进程环境，`未设置` 表示由该模块按默认表达式计算。二者都不等于已经完成 `min/max`、类型转换后的最终数值；表中注明主要约束。其他 worker 的进程环境未按此表假定相同。
 

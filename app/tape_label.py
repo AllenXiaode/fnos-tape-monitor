@@ -15,11 +15,12 @@ import stat
 from urllib.parse import quote
 
 import tape_catalog
+import tape_settings
 
 LABEL_FORMAT = "FNOS-LTFS-DIRECTORY/2"
 MAX_LABEL_TEXT_BYTES = 2 * 1024 * 1024
 PUBLIC_CATALOG_BASE_URL = os.environ.get(
-    "TAPE_MONITOR_PUBLIC_BASE_URL", "https://tape.example.com"
+    "TAPE_MONITOR_PUBLIC_BASE_URL", "http://127.0.0.1:19092"
 ).rstrip("/")
 CATALOG_SHARE_SECRET_NAME = ".catalog-share-secret"
 MEDIA_GENERATION_PATTERN = re.compile(
@@ -62,6 +63,7 @@ def _catalog_share_secret(root: Path) -> bytes:
         except FileExistsError:
             return _read_catalog_share_secret(path)
         try:
+            os.fchmod(fd, 0o600)
             remaining = memoryview(secret)
             while remaining:
                 written = os.write(fd, remaining)
@@ -88,7 +90,7 @@ def public_catalog_token(media_serial: str, root: Path) -> str:
 def public_catalog_url(media_serial: str, root: Path) -> str:
     serial = tape_catalog.safe_media_serial(media_serial)
     token = public_catalog_token(serial, root)
-    return f"{PUBLIC_CATALOG_BASE_URL}/catalog/{quote(serial, safe='')}/{token}"
+    return f"{tape_settings.base_url(root, PUBLIC_CATALOG_BASE_URL)}/catalog/{quote(serial, safe='')}/{token}"
 
 
 def public_catalog_token_valid(media_serial: str, token: str, root: Path) -> bool:
@@ -261,6 +263,7 @@ def catalog_label_snapshot(media_serial: str | None, root: Path) -> dict:
         "tape_serial": str(volume.get("tape_serial") or ""),
         "volume_name": str(volume.get("volume_name") or volume.get("volume_label") or ""),
         "media_generation": _media_generation(volume),
+        "health": volume.get("health") if isinstance(volume.get("health"), dict) else {},
     }
     header = [
         LABEL_FORMAT,

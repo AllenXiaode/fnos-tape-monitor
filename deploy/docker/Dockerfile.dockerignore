@@ -1,0 +1,13 @@
+**
+!app/
+!app/*.py
+!app/web/
+!app/web/**
+!deploy/
+!deploy/docker/
+!deploy/docker/Dockerfile
+!deploy/docker/*.py
+!deploy/docker/*.patch
+!deploy/docker/*.service
+!deploy/host/
+!deploy/host/fnos-ltfs-wait.py

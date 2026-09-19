@@ -1,5 +1,7 @@
 # 本地盘点证据、真实配置和运行数据不进入 Git
 .audit/
+local/
+outputs/
 .env
 .env.*
 !.env.example

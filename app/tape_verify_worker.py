@@ -26,6 +26,7 @@ from staging_paths import (
     open_regular_file_no_follow,
     open_staging_sidecar_no_follow,
     stat_identity,
+    staging_sidecar_name,
 )
 
 APP_DIR = Path(os.environ.get("TAPE_MONITOR_APP_DIR", "/vol2/1000/APP/tape-monitor"))
@@ -845,7 +846,7 @@ def _write_sidecar_bytes_atomic(
     except Exception:
         os.close(parent_fd)
         raise
-    sidecar_name = f".{relative.name}.meta.json"
+    sidecar_name = staging_sidecar_name(relative_path)
     temp_name = f".{sidecar_name}.{os.getpid()}.{os.urandom(6).hex()}.tmp"
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(temp_name, flags, 0o640, dir_fd=parent_fd)

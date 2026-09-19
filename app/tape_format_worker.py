@@ -6,6 +6,7 @@ import datetime as dt
 import fcntl
 import json
 import os
+from tape_devices import require_write_mode
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,7 @@ import sys
 import time
 
 import tape_catalog
+from tape_devices import configured_devices
 
 APP_DIR = Path(os.environ.get("TAPE_MONITOR_APP_DIR", "/vol2/1000/APP/tape-monitor"))
 JOBS_DIR = Path(os.environ.get("TAPE_MONITOR_JOBS_DIR", str(APP_DIR / "jobs")))
@@ -22,8 +24,11 @@ MAINTENANCE_FLAG = Path(os.environ.get("TAPE_MONITOR_MAINTENANCE_FLAG", "/run/fn
 OPERATION_LOCK = Path(os.environ.get("TAPE_MONITOR_OPERATION_LOCK", "/run/fnos-tape-operation.lock"))
 EXPECTED_DRIVE_SERIAL = os.environ.get("TAPE_MONITOR_EXPECTED_DRIVE_SERIAL", "REPLACE_WITH_DRIVE_SERIAL")
 LTFS_SERVICE = os.environ.get("TAPE_MONITOR_LTFS_SERVICE", "fnos-tape-ltfs.service")
-SG_DEVICE = "/dev/sg4"
-NST_DEVICE = "/dev/nst0"
+MOUNT_DIR = Path(os.environ.get("TAPE_MONITOR_LTFS_MOUNT", "/mnt/tape-ltfs"))
+ARCHIVE_ROOT_WORKER = Path(os.environ.get("TAPE_MONITOR_ARCHIVE_ROOT_WORKER", str(APP_DIR / "tape_archive_root_worker.py")))
+_DEVICES = configured_devices() or ("/dev/st0", "/dev/nst0", "/dev/sg4")
+SG_DEVICE = _DEVICES[2]
+NST_DEVICE = _DEVICES[1]
 MKLTFS = "/usr/local/bin/mkltfs"
 FORMAT_TIMEOUT_SECONDS = 1800
 
@@ -122,6 +127,27 @@ def remove_maintenance_if_owned(job_id: str) -> None:
         pass
 
 
+def auto_initialize_archive_root() -> dict:
+    unit = "fnos-tape-prepare-root-format-" + os.urandom(6).hex()
+    command = [
+        "systemd-run", "--unit=" + unit, "--collect", "--wait", "--pipe",
+        "--property=Type=exec", "--property=After=" + LTFS_SERVICE,
+        "--property=Requires=" + LTFS_SERVICE,
+        "--property=NoNewPrivileges=yes", "--property=CapabilityBoundingSet=",
+        "--property=PrivateDevices=yes", "--property=PrivateNetwork=yes",
+        "--property=PrivateTmp=yes", "--property=ProtectHome=yes",
+        "--property=ProtectSystem=strict",
+        "--property=ReadWritePaths=" + str(MOUNT_DIR),
+        "--property=ProtectKernelTunables=yes", "--property=ProtectKernelModules=yes",
+        "--property=ProtectKernelLogs=yes", "--property=ProtectControlGroups=yes",
+        "--property=RestrictSUIDSGID=yes", "--property=LockPersonality=yes",
+        "--property=MemoryDenyWriteExecute=yes", "--property=RestrictRealtime=yes",
+        "--property=UMask=0022", "--property=RuntimeMaxSec=300",
+        "/usr/bin/mkdir", "-p", str(MOUNT_DIR / "Archive"),
+    ]
+    return run(command, 330)
+
+
 def main(raw_spec_path: str) -> int:
     _spec_path, spec = load_spec(raw_spec_path)
     state = {
@@ -151,10 +177,11 @@ def main(raw_spec_path: str) -> int:
     lock_fd = os.open(OPERATION_LOCK, os.O_RDWR | os.O_CREAT, 0o660)
     medium_locked = False
     try:
+        require_write_mode()
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         publish(phase="verifying-drive", message="正在重新核对驱动器和当前介质")
 
-        mounted = checked("mountpoint", ["mountpoint", "-q", "/mnt/tape-ltfs"], 10)
+        mounted = checked("mountpoint", ["mountpoint", "-q", str(MOUNT_DIR)], 10)
         if mounted["returncode"] == 0:
             raise RuntimeError("LTFS 仍已挂载")
         service = checked("ltfs_service", ["systemctl", "is-active", LTFS_SERVICE], 10)
@@ -223,6 +250,15 @@ def main(raw_spec_path: str) -> int:
             "sg_device": SG_DEVICE,
             "present": True,
             "mounted": False,
+            # The format worker starts LTFS directly after mkltfs succeeds.
+            # Clear any proof belonging to the previous LTFS generation so
+            # the monitor can adopt the new InvocationID on first access.
+            "mount_session_id": None,
+            "mount_session_guard": None,
+            "mount_session_source": None,
+            "mount_session_guard_migrated_at": None,
+            "mount_requested_at": None,
+            "unmount_requested_at": None,
             "formatted_at": now(),
         }
         tape_catalog.set_current_media(media, CHECKSUM_DIR)
@@ -255,6 +291,22 @@ def main(raw_spec_path: str) -> int:
             state["diagnostics"]["medium_unlock"] = unlock
             if not unlock["ok"]:
                 state["warning"] = "格式化任务结束，但介质 unlock 失败：" + unlock["output"]
+            elif state.get("status") == "passed":
+                publish(phase="auto-mounting", message="格式化成功，正在自动挂载 LTFS")
+                auto_mount = run(["systemctl", "start", "--no-block", LTFS_SERVICE], 20)
+                state["diagnostics"]["auto_mount"] = auto_mount
+                if auto_mount["ok"]:
+                    publish(phase="auto-mount-started", message="LTFS 格式化成功，自动挂载已启动")
+                    archive_root = auto_initialize_archive_root()
+                    state["diagnostics"]["archive_root_initializer"] = archive_root
+                    if archive_root["ok"]:
+                        publish(phase="auto-mount-started", message="LTFS 已自动挂载，Archive 默认文件夹已创建")
+                    else:
+                        state["warning"] = "LTFS 已自动挂载，但 Archive 默认文件夹初始化失败：" + archive_root["output"]
+                        publish(phase="auto-mount-started", message="LTFS 已自动挂载，但 Archive 默认文件夹初始化失败")
+                else:
+                    state["warning"] = "格式化成功，但自动挂载启动失败：" + auto_mount["output"]
+                    publish(phase="auto-mount-failed", message="LTFS 格式化成功，但自动挂载启动失败")
             state["updated_at"] = now()
             atomic_json(FORMAT_STATE_FILE, state)
         try:

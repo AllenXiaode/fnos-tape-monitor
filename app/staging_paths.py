@@ -4,12 +4,28 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import os
+import hashlib
 from pathlib import Path, PurePosixPath
 import stat
 import unicodedata
 
 MAX_COMPONENT_BYTES = 240
 MAX_RELATIVE_PATH_BYTES = 2048
+SIDECAR_NAME_MAX_BYTES = 200
+
+
+def staging_sidecar_name(relative_path: str) -> str:
+    """Return a bounded, deterministic sidecar component name.
+
+    Keep the historical name for normal files; long UTF-8 payload names use a
+    hash so the atomic temporary name remains below Linux's 255-byte limit.
+    """
+    relative = PurePosixPath(safe_staging_path(relative_path))
+    legacy = f".{relative.name}.meta.json"
+    if len(legacy.encode("utf-8")) <= SIDECAR_NAME_MAX_BYTES:
+        return legacy
+    digest = hashlib.sha256(relative.as_posix().encode("utf-8")).hexdigest()[:24]
+    return f".staging-{digest}.meta.json"
 
 
 def safe_staging_path(value: str) -> str:
@@ -48,7 +64,7 @@ def staging_payload_path(root: Path, relative_path: str) -> Path:
 
 def staging_sidecar_path(root: Path, relative_path: str) -> Path:
     payload = staging_payload_path(root, relative_path)
-    return payload.with_name(f".{payload.name}.meta.json")
+    return payload.with_name(staging_sidecar_name(relative_path))
 
 
 def ensure_safe_parent(root: Path, relative_path: str) -> Path:
@@ -147,7 +163,7 @@ def open_regular_file_no_follow(root: Path, relative_path: str):
 def open_staging_sidecar_no_follow(root: Path, relative_path: str):
     """安全打开 payload 相邻的隐藏元数据文件，拒绝链接替换。"""
     relative = PurePosixPath(safe_staging_path(relative_path))
-    sidecar_parts = (*relative.parts[:-1], f".{relative.name}.meta.json")
+    sidecar_parts = (*relative.parts[:-1], staging_sidecar_name(relative_path))
     with _open_regular_components_no_follow(root, sidecar_parts) as opened:
         yield opened
 
@@ -259,7 +275,7 @@ def normalize_archive_staging_authority(
                 raise RuntimeError("staging parent directory normalization failed")
             directory_bindings.append(binding)
 
-        sidecar_name = f".{relative.name}.meta.json"
+        sidecar_name = staging_sidecar_name(relative_path)
         payload_fd = os.open(relative.name, file_flags, dir_fd=parent_fd)
         sidecar_fd = os.open(sidecar_name, file_flags, dir_fd=parent_fd)
         payload_before = os.fstat(payload_fd)

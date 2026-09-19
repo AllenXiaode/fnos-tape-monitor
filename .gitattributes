@@ -1,0 +1,2 @@
+# Unified-diff context lines have a leading space before upstream C tabs.
+deploy/docker/*.patch whitespace=-space-before-tab

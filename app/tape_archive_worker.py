@@ -8,6 +8,7 @@ import fcntl
 import hashlib
 import json
 import os
+from tape_devices import require_write_mode
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -32,6 +33,7 @@ from staging_paths import (
     open_staging_sidecar_no_follow,
     safe_staging_path,
     stat_identity,
+    staging_sidecar_name,
 )
 
 APP_DIR = Path(os.environ.get("TAPE_MONITOR_APP_DIR", "/vol2/1000/APP/tape-monitor"))
@@ -116,7 +118,7 @@ def atomic_staging_sidecar(
     """CAS-replace one frozen sidecar in the normalized user staging tree."""
     relative = PurePosixPath(safe_staging_path(name))
     parent = STAGING_DIR.joinpath(*relative.parts[:-1])
-    sidecar_name = f".{relative.name}.meta.json"
+    sidecar_name = staging_sidecar_name(name)
     temp_name = f".{sidecar_name}.{os.getpid()}.{os.urandom(8).hex()}.tmp"
     payload = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     flags = (
@@ -466,6 +468,7 @@ with LOCK_PATH.open("w") as lock, STAGING_OPERATION_LOCK.open("w") as staging_lo
         publish("failed", error="another staging job holds the exclusive lock")
         raise SystemExit(2)
     try:
+        require_write_mode()
         if not MOUNT_DIR.is_mount():
             raise RuntimeError("LTFS is not mounted")
         current_media = tape_catalog.get_current_media(CHECKSUM_DIR)

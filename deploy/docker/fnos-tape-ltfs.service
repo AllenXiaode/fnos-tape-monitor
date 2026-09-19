@@ -1,0 +1,18 @@
+[Unit]
+Description=LTFS for the container's selected tape drive
+After=local-fs.target
+ConditionPathExists=/dev/fuse
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/tape-container-ltfs
+ExecStartPost=/usr/bin/python3 /usr/local/sbin/fnos-ltfs-wait.py /mnt/tape-ltfs 900 $MAINPID
+ExecStop=-/usr/bin/fusermount -u /mnt/tape-ltfs
+TimeoutStartSec=930
+TimeoutStopSec=900
+KillSignal=SIGINT
+KillMode=mixed
+Restart=no
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

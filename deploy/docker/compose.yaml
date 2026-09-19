@@ -1,0 +1,50 @@
+name: ${COMPOSE_PROJECT_NAME:-tape-monitor-test}
+services:
+  tape:
+    image: ${TAPE_IMAGE:-tape-monitor:hardware-test}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    container_name: ${CONTAINER_NAME:-tape-monitor-docker-test}
+    hostname: tape-docker-test
+    cgroup: private
+    cap_add: [SYS_ADMIN, SYS_RAWIO]
+    security_opt: [apparmor=unconfined]
+    # No privileged mode, host PID/network, Docker socket, host /run or host cgroups.
+    devices:
+      - "${TAPE_ST:?}:${TAPE_ST}:r"
+      - "${TAPE_NST:?}:${TAPE_NST}:rw"
+      - "${TAPE_SG:?}:${TAPE_SG}:rw"
+      - /dev/fuse:/dev/fuse:rw
+    tmpfs:
+      - /run:size=64m,mode=755
+      - /run/lock:size=8m,mode=755
+      - /tmp:size=256m,mode=1777
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${WEB_PORT:-19096}:19092"
+    environment:
+      TAPE_MONITOR_ST_DEVICE: "${TAPE_ST}"
+      TAPE_MONITOR_NST_DEVICE: "${TAPE_NST}"
+      TAPE_MONITOR_SG_DEVICE: "${TAPE_SG}"
+      TAPE_MONITOR_EXPECTED_DRIVE_SERIAL: "${DRIVE_SERIAL:?}"
+      TAPE_MONITOR_ALLOWED_NETWORKS: "${ALLOWED_NETWORKS:-127.0.0.0/8}"
+      TAPE_MONITOR_DIRECT_ORIGINS: "http://${BIND_IP:-127.0.0.1}:${WEB_PORT:-19096}"
+      TAPE_MONITOR_SITE_NAME: "${SITE_NAME:-FnOS 磁带归档中心}"
+      TAPE_MONITOR_PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-http://${BIND_IP:-127.0.0.1}:${WEB_PORT:-19096}}"
+      TAPE_MONITOR_READ_ONLY: "${READ_ONLY:-0}"
+      TAPE_MONITOR_AUTO_MOUNT_KNOWN_MEDIA: "${AUTO_MOUNT_KNOWN_MEDIA:-0}"
+      TAPE_MONITOR_MAX_FILE_BYTES: "${MAX_FILE_BYTES:-858993459200}"
+      TAPE_MONITOR_MAX_TOTAL_BYTES: "${MAX_TOTAL_BYTES:-1099511627776}"
+      TAPE_MONITOR_MIN_FREE_BYTES: "${MIN_FREE_BYTES:-10737418240}"
+      TAPE_MONITOR_PLAYBACK_CACHE_MAX_BYTES: "${PLAYBACK_CACHE_MAX_BYTES:-2147483648}"
+      TAPE_MONITOR_PLAYBACK_CACHE_RESERVE_BYTES: "${PLAYBACK_CACHE_RESERVE_BYTES:-5368709120}"
+      TAPE_MONITOR_WEB_TRANSCODE: "0"
+    volumes:
+      - "${HOME_DIR:?Set HOME_DIR to the application data directory}:/srv/tape/home"
+      - "${STAGING_DIR:?Set STAGING_DIR to the staging directory}:/srv/tape/app/staging"
+    mem_limit: ${MEMORY_LIMIT:-2g}
+    memswap_limit: ${MEMORY_LIMIT:-2g}
+    cpus: ${CPU_LIMIT:-2}
+    pids_limit: ${PIDS_LIMIT:-256}
+    stop_grace_period: 15m
+    restart: "no"

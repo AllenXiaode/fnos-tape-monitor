@@ -6,6 +6,7 @@ import datetime as dt
 import fcntl
 import json
 import os
+from tape_devices import require_write_mode
 from pathlib import Path
 import re
 import stat
@@ -361,6 +362,7 @@ def run_delete_spec(raw_spec: dict) -> int:
             publish("failed", "operation-lock-busy", failed_at=now(), error="另一个磁带任务正在运行")
             return 2
         try:
+            require_write_mode()
             validate_delete_medium_access(spec["media_serial"])
             publish("running", "revalidating-target")
             validate_catalog_before_mutation(spec)

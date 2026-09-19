@@ -1,0 +1,33 @@
+--- a/src/libltfs/ltfs.c
++++ b/src/libltfs/ltfs.c
+@@ -1819,10 +1819,26 @@
+ 					goto out_unlock;
+ 				}
+ 				INTERRUPTED_GOTO(ret, out_unlock);
+-				ltfsmsg(LTFS_INFO, 11022I);
+-				ret = ltfs_write_index(vol->label->partid_ip, SYNC_RECOVERY, vol);
+-				if (ret < 0)
+-					goto out_unlock;
++				/* Opt-in protected reader: use the validated newer DP
++				 * index without repairing IP. Require an explicit opt-in, hardware
++				 * write protection, and exact agreement with the coherent MAM.
++				 * Every other case keeps the upstream behavior and failure checks. */
++				const char *protected_read = getenv("TAPE_MONITOR_LTFS_PROTECTED_READ");
++				if (protected_read && !strcmp(protected_read, "1") &&
++					(vol->device->write_protected & VOL_PHYSICAL_WP) &&
++					vol->index->generation == vol->dp_coh.count &&
++					vol->index->selfptr.partition == vol->label->partid_dp &&
++					vol->index->selfptr.block == vol->dp_coh.set_id) {
++					fprintf(stderr, "PROTECTED_READ: validated DP index generation %llu; "
++						"physical write protection active; IP repair skipped\n",
++						(unsigned long long)vol->index->generation);
++					tape_force_read_only(vol->device);
++				} else {
++					ltfsmsg(LTFS_INFO, 11022I);
++					ret = ltfs_write_index(vol->label->partid_ip, SYNC_RECOVERY, vol);
++					if (ret < 0)
++						goto out_unlock;
++				}
+ 			}
+ 		} else {
+ 			seekpos.partition = ltfs_part_id2num(vol->label->partid_ip, vol);

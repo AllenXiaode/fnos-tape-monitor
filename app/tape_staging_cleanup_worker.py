@@ -21,7 +21,7 @@ import uuid
 import staging_cleanup
 import tape_catalog
 import proof_namespace_runtime
-from staging_paths import open_regular_file_no_follow, open_staging_sidecar_no_follow
+from staging_paths import open_regular_file_no_follow, open_staging_sidecar_no_follow, staging_sidecar_name
 
 APP_DIR = Path(os.environ.get("TAPE_MONITOR_APP_DIR", "/vol2/1000/APP/tape-monitor"))
 _DEFAULT_PROOF_HIDDEN_ROOT = Path("/") / APP_DIR.parts[1] if APP_DIR.is_absolute() and len(APP_DIR.parts) > 1 else Path("/")
@@ -837,7 +837,7 @@ def restore_captures(items: list[dict], captures: list[dict], job_fd: int) -> No
         capture = by_index[index]
         parent_fd, basename, _parent_binding = open_parent_fd(STAGING_DIR, item["name"])
         try:
-            sidecar_name = f".{basename}.meta.json"
+            sidecar_name = staging_sidecar_name(item["name"])
             for kind, public_name, frozen in (
                 ("sidecar", sidecar_name, item["sidecar_identity"]),
                 ("payload", basename, item["staging_identity"]),
@@ -908,7 +908,7 @@ def validate_captured_namespace(
                 raise ManualReviewRequired("暂存父目录链已移出或替换")
             for kind, public_name, frozen in (
                 ("payload", basename, item["staging_identity"]),
-                ("sidecar", f".{basename}.meta.json", item["sidecar_identity"]),
+                ("sidecar", staging_sidecar_name(item["name"]), item["sidecar_identity"]),
             ):
                 public_identity = _identity_or_none(parent_fd, public_name)
                 captured_identity = _identity_or_none(job_fd, capture[kind])
@@ -955,7 +955,7 @@ def purge_committed(
                     raise ManualReviewRequired("已提交事务的暂存父目录链已移出或替换")
                 for kind, public_name, frozen in (
                     ("payload", basename, item["staging_identity"]),
-                    ("sidecar", f".{basename}.meta.json", item["sidecar_identity"]),
+                    ("sidecar", staging_sidecar_name(item["name"]), item["sidecar_identity"]),
                 ):
                     require_quarantine_path_binding(
                         staging_root_fd, job_fd, job_id, quarantine_binding,
@@ -1016,7 +1016,7 @@ def restore_to_open_parent(item: dict, index: int, parent_fd: int, job_fd: int) 
     """Restore through the already-open parent when its namespace path was moved."""
     expected_names = _capture_names(index, item)
     for kind, public_name, frozen in (
-        ("sidecar", f".{PurePosixPath(item['name']).name}.meta.json", item["sidecar_identity"]),
+        ("sidecar", staging_sidecar_name(item["name"]), item["sidecar_identity"]),
         ("payload", PurePosixPath(item["name"]).name, item["staging_identity"]),
     ):
         quarantine_name = expected_names[kind]
@@ -1294,7 +1294,7 @@ def reconcile_uncommitted(items: list[dict], job_fd: int, captures: list[dict]) 
             if capture is None:
                 for kind, public_name, frozen in (
                     ("payload", basename, item["staging_identity"]),
-                    ("sidecar", f".{basename}.meta.json", item["sidecar_identity"]),
+                    ("sidecar", staging_sidecar_name(item["name"]), item["sidecar_identity"]),
                 ):
                     if _identity_or_none(job_fd, expected_names[kind]) is not None:
                         raise ManualReviewRequired("journal 未记录的 quarantine 对象存在")
@@ -1305,7 +1305,7 @@ def reconcile_uncommitted(items: list[dict], job_fd: int, captures: list[dict]) 
                 raise ManualReviewRequired("暂存父目录链已移出或替换")
             for kind, public_name, frozen in (
                 ("payload", basename, item["staging_identity"]),
-                ("sidecar", f".{basename}.meta.json", item["sidecar_identity"]),
+                ("sidecar", staging_sidecar_name(item["name"]), item["sidecar_identity"]),
             ):
                 quarantine_name = expected_names[kind]
                 public_identity = _identity_or_none(parent_fd, public_name)
@@ -1749,7 +1749,7 @@ def main(raw_spec_path: str, expected_spec_sha256: str | None = None) -> int:
                             captured_payload = quarantine_identity(job_fd, payload_name)
                             if not item["staging_identity"].same_after_rename(captured_payload):
                                 raise ManualReviewRequired("原子捕获到的暂存文件不是冻结候选")
-                            sidecar_public = f".{basename}.meta.json"
+                            sidecar_public = staging_sidecar_name(item["name"])
                             sidecar_name = expected_names["sidecar"]
                             require_parent_chain(item["name"], parent_fd, parent_binding)
                             require_quarantine_path_binding(

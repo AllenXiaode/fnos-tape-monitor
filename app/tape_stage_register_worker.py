@@ -24,6 +24,7 @@ from staging_paths import (
     safe_staging_path,
     staging_payload_path,
     staging_sidecar_path,
+    staging_sidecar_name,
     stat_identity,
 )
 
@@ -77,7 +78,7 @@ def atomic_staging_sidecar(
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0)
     directory_fd = os.open(Path(root), directory_flags)
     temp_name = None
-    sidecar_name = f".{relative.name}.meta.json"
+    sidecar_name = staging_sidecar_name(relative_path)
     sidecar_created = False
     catalog_committed = False
     try:

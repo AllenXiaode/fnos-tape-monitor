@@ -14,7 +14,7 @@
 ## 新机器适配前提
 
 1. 安装与硬件匹配的驱动、LTFS、sg3_utils、lsscsi、mt、FUSE 和 systemd / util-linux 工具。LTFS 构建来源与版本仍需补齐；本仓库不携带安装二进制。
-2. 将 `app/` 内容放到选定应用根目录。现有示例仍使用 `/vol2/1000/APP/tape-monitor`，静态资源与 worker 保持同目录。
+2. 将 `app/` 内容递归复制到选定应用根目录，包含 `web/` 和 `web/vendor/` 子目录；不要复制 `tests/`。现有示例仍使用 `/vol2/1000/APP/tape-monitor`；Python 模块和 worker 的相对位置未变。服务会优先从 `web/` 读取页面，并兼容旧版本静态资源与 worker 同目录的布局。页面 URL 不变。
 3. 核对目标驱动器的 sg 和非回卷磁带节点。序列号占位值必须替换；格式化预检和 worker 当前仍固定使用 `/dev/sg4` 与 `/dev/nst0`，换机器前须先适配代码。
 4. 同步应用环境、LTFS helper、unit 工作目录和读写白名单。主程序不会自动读取 `.env`，部分 worker 的环境传递也尚未统一。
 5. 建立持久数据目录，检查父目录权限及 FnOS ACL。参见 [存储和权限盘点](../docs/configuration-checklist.md)。

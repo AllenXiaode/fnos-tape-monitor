@@ -41,11 +41,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import tape_catalog
+from tape_devices import configured_devices, read_only_mode, require_write_mode, READ_ONLY_REASON
 import tape_capacity
 import archive_root
 import tape_directory_delete
 import tape_directory_download
 import tape_label
+import tape_settings
 import ltfs_physical_read
 import proof_namespace_runtime
 import staging_cleanup
@@ -97,6 +99,34 @@ def _parse_trusted_register_origins(raw: str) -> frozenset[tuple[str, str, int]]
     return frozenset(origins)
 
 
+DIRECT_REGISTER_ORIGINS = _parse_trusted_register_origins(os.environ.get("TAPE_MONITOR_DIRECT_ORIGINS", ""))
+
+READ_ONLY = read_only_mode()
+
+
+def staging_max_file_bytes() -> int:
+    return tape_settings.file_limit(CHECKSUM_DIR, STAGING_MAX_FILE_BYTES)
+
+
+def installation_settings_snapshot() -> dict:
+    return tape_settings.effective_settings(CHECKSUM_DIR,
+        default_url=tape_label.PUBLIC_CATALOG_BASE_URL, default_limit=STAGING_MAX_FILE_BYTES)
+
+
+def save_installation_settings(data: dict) -> dict:
+    with TAPE_CONTROL_LOCK, tape_start_lock(), staging_operation_lock():
+        _ensure_no_conflicting_tape_job()
+        tape_settings.save_settings(CHECKSUM_DIR, data)
+    return installation_settings_snapshot()
+
+
+def tape_access_policy(media: dict | None = None) -> dict:
+    reason = READ_ONLY_REASON if READ_ONLY else (
+        "当前磁带已设置物理写保护" if str((media or {}).get("write_protect")) == "1" else ""
+    )
+    return {"read_only": bool(reason), "configured_read_only": READ_ONLY, "reason": reason}
+
+
 HOST = os.environ.get("TAPE_MONITOR_HOST", "0.0.0.0")
 PORT = int(os.environ.get("TAPE_MONITOR_PORT", "19092"))
 ALLOWED_NETWORKS = tuple(
@@ -117,14 +147,18 @@ PREMOUNT_AUTO_DETECT_STATES = frozenset({
 })
 COMMAND_TIMEOUT = float(os.environ.get("TAPE_MONITOR_COMMAND_TIMEOUT", "5"))
 APP_DIR = Path(os.environ.get("TAPE_MONITOR_APP_DIR", "/vol2/1000/APP/tape-monitor"))
-HTML_PATH = APP_DIR / "index.html"
-PLAYBACK_HTML_PATH = APP_DIR / "play.html"
-PLAYBACK_JS_PATH = APP_DIR / "play.js"
-ARTPLAYER_JS_PATH = APP_DIR / "artplayer.js"
-HLS_JS_PATH = APP_DIR / "hls.min.js"
-DIRECTORY_HTML_PATH = APP_DIR / "tape_directory.html"
-QRCODE_JS_PATH = APP_DIR / "qrcode.js"
-QRCODE_UTF8_JS_PATH = APP_DIR / "qrcode_UTF8.js"
+# Keep the existing flat deployment usable while separating web assets in
+# source distributions. Public URLs and worker locations do not change.
+WEB_DIR = APP_DIR / "web" if (APP_DIR / "web").is_dir() else APP_DIR
+WEB_VENDOR_DIR = WEB_DIR / "vendor" if (WEB_DIR / "vendor").is_dir() else WEB_DIR
+HTML_PATH = WEB_DIR / "index.html"
+PLAYBACK_HTML_PATH = WEB_DIR / "play.html"
+PLAYBACK_JS_PATH = WEB_DIR / "play.js"
+ARTPLAYER_JS_PATH = WEB_VENDOR_DIR / "artplayer.js"
+HLS_JS_PATH = WEB_VENDOR_DIR / "hls.min.js"
+DIRECTORY_HTML_PATH = WEB_DIR / "tape_directory.html"
+QRCODE_JS_PATH = WEB_VENDOR_DIR / "qrcode.js"
+QRCODE_UTF8_JS_PATH = WEB_VENDOR_DIR / "qrcode_UTF8.js"
 STAGING_DIR = Path(os.environ.get("TAPE_MONITOR_STAGING_DIR", str(APP_DIR / "staging")))
 STAGING_MAX_FILE_BYTES = int(os.environ.get("TAPE_MONITOR_MAX_FILE_BYTES", str(800 * 1024**3)))
 STAGING_MAX_TOTAL_BYTES = int(os.environ.get("TAPE_MONITOR_MAX_TOTAL_BYTES", str(1024 * 1024**3)))
@@ -1139,6 +1173,9 @@ def parse_cleaning_mam(text: str) -> dict:
 
 
 def detect_devices(lsscsi_output: str) -> tuple[str, str, str]:
+    explicit = configured_devices()
+    if explicit is not None:
+        return explicit
     ibm_rewind = next(
         (
             str(path)
@@ -1407,9 +1444,10 @@ def collect_status() -> dict:
     driver_mode = "IBM lin_tape" if lin_tape_loaded else "Linux st"
     driver_version = read_text("/sys/module/lin_tape/version") if lin_tape_loaded else "kernel"
 
-    vendor = parse_field(inquiry["output"], "Vendor identification") or read_text("/sys/class/scsi_tape/st0/device/vendor")
-    model = parse_field(inquiry["output"], "Product identification") or read_text("/sys/class/scsi_tape/st0/device/model")
-    firmware = parse_field(inquiry["output"], "Product revision level") or read_text("/sys/class/scsi_tape/st0/device/rev")
+    sysfs_device = f"/sys/class/scsi_generic/{Path(sg_dev).name}/device"
+    vendor = parse_field(inquiry["output"], "Vendor identification") or read_text(sysfs_device + "/vendor")
+    model = parse_field(inquiry["output"], "Product identification") or read_text(sysfs_device + "/model")
+    firmware = parse_field(inquiry["output"], "Product revision level") or read_text(sysfs_device + "/rev")
     serial = parse_field(inquiry["output"], "Unit serial number")
 
     hba_query = run(["lspci", "-nnk"], timeout=4)
@@ -1474,8 +1512,28 @@ def collect_status() -> dict:
         health_label = str(fault_state.get("title") or "磁带写入故障")
         summary = str(fault_state.get("detail") or "最近一次磁带写入操作失败；在通过写入验证前请勿用于归档。")
 
+    # The drive reports the cartridge identity before LTFS owns the device;
+    # after mounting, keep exposing the catalog-bound identity and filesystem
+    # capacity so the status bar can describe the current tape without
+    # issuing extra SCSI commands while LTFS is active.
+    current_media = tape_catalog.get_current_media(CHECKSUM_DIR)
+    if not serial.strip() and current_media.get("sg_device") == sg_dev:
+        serial = str(current_media.get("drive_serial") or "")
+    access = tape_access_policy(current_media if ltfs_mounted else {})
+    if ltfs_mounted and access["read_only"] and not fault_state:
+        health_label = "LTFS 已只读挂载"
+        summary = "只读访问已启用，可浏览、下载和回读；写入、格式化及移除磁带内容已禁用。"
+    media_capacity = None
+    if ltfs_mounted:
+        try:
+            usage = shutil.disk_usage(TAPE_MOUNT_DIR)
+            media_capacity = {"total": usage.total, "used": usage.used, "free": usage.free}
+        except OSError:
+            media_capacity = None
+
     return {
         "generated_at": generated,
+        "access": access,
         "health": health,
         "health_label": health_label,
         "summary": summary,
@@ -1501,6 +1559,8 @@ def collect_status() -> dict:
             "ltfs_service_sub": ltfs_service["sub"],
             "ltfs_transitioning": ltfs_transitioning,
             "cleaning": cleaning_details or None,
+            "current": current_media or None,
+            "capacity": media_capacity,
         },
         "drivers": modules,
         "commands": {"lsscsi": lsscsi, "inquiry": inquiry, "ready": tur, "mt": mt, "tapealert": alerts, "medium_type": medium_type},
@@ -1657,6 +1717,7 @@ def tape_directory_snapshot(raw_path: str = "") -> dict:
         service = ltfs_service_activity()
         mounting = service["active"] == "activating"
         return {
+            "access": tape_access_policy(),
             "mounted": False,
             "state": "mounting" if mounting else "unmounted",
             "mountpoint": str(TAPE_MOUNT_DIR),
@@ -1712,6 +1773,7 @@ def tape_directory_snapshot(raw_path: str = "") -> dict:
         breadcrumbs.append({"name": part, "path": "/".join(walked)})
     current_media = tape_catalog.get_current_media(CHECKSUM_DIR)
     return {
+        "access": tape_access_policy(tape_catalog.get_current_media(CHECKSUM_DIR)),
         "mounted": True,
         "state": "mounted",
         "mountpoint": str(TAPE_MOUNT_DIR),
@@ -1950,6 +2012,18 @@ def inspect_media_identity() -> dict:
     media_serial = tape_catalog.safe_media_serial(media_serial)
     barcode = parse_field(mam["output"], "Barcode")
     tape_serial = re.sub(r"[^A-Za-z0-9]", "", barcode or media_serial).upper()[:6]
+    health: dict = {}
+    for labels, key in (
+        (("Medium manufacture date", "Manufacture date"), "manufacture_date"),
+        (("Load count", "Medium load count"), "load_count"),
+        (("Total bytes written", "Total bytes written in medium"), "total_bytes_written"),
+        (("Total bytes read", "Total bytes read from medium"), "total_bytes_read"),
+    ):
+        value = next((parse_field(mam["output"], label) for label in labels if parse_field(mam["output"], label)), "")
+        if value:
+            health[key] = value
+    health["tapealert"] = active_defined_tapealerts(run(["sg_logs", "-p", "0x2e", sg_dev], timeout=30)["output"])
+    health["source"] = "MAM/SCSI"
     media = {
         "media_serial": media_serial,
         "tape_serial": tape_serial,
@@ -1960,6 +2034,7 @@ def inspect_media_identity() -> dict:
         "write_protect": parse_field(volume["output"], "Write protect"),
         "worm": parse_field(volume["output"], "WORM"),
         "volume_personality": parse_field(volume["output"], "Volume personality"),
+        "health": health,
         "drive_serial": EXPECTED_DRIVE_SERIAL,
         "sg_device": sg_dev,
         "present": True,
@@ -2100,25 +2175,26 @@ def inspect_format_candidate() -> dict:
     if not any(re.search(r"\btape\b", line, re.I) for line in lsscsi["output"].splitlines()):
         raise RuntimeError("未检测到磁带机")
     _st, nst_dev, sg_dev = detect_devices(lsscsi["output"])
-    if nst_dev != "/dev/nst0" or sg_dev != "/dev/sg4":
+    expected_nodes = configured_devices() or ("/dev/st0", "/dev/nst0", "/dev/sg4")
+    if (nst_dev, sg_dev) != expected_nodes[1:]:
         raise RuntimeError(f"磁带设备节点不符合固定配置：{nst_dev} / {sg_dev}")
-    ready = run(["sg_turs", "-v", "/dev/sg4"], timeout=12)
+    ready = run(["sg_turs", "-v", sg_dev], timeout=12)
     if not ready["ok"]:
         raise RuntimeError("磁带尚未 Ready：" + (ready["output"] or f"rc={ready['returncode']}"))
-    for device in ("/dev/sg4", "/dev/nst0"):
+    for device in (sg_dev, nst_dev):
         inquiry = run(["sg_inq", device], timeout=12)
         actual = parse_field(inquiry["output"], "Unit serial number") if inquiry["ok"] else ""
         if actual != EXPECTED_DRIVE_SERIAL:
             raise RuntimeError(f"磁带机身份不一致：{device} 实际 {actual or 'unknown'}")
 
-    mam = run(["sg_read_attr", "/dev/sg4"], timeout=20)
+    mam = run(["sg_read_attr", sg_dev], timeout=20)
     if not mam["ok"]:
         raise RuntimeError("无法读取介质 MAM：" + mam["output"])
     media_serial = parse_field(mam["output"], "Medium serial number")
     if not re.fullmatch(r"[A-Za-z0-9._-]{6,64}", media_serial):
         raise RuntimeError("无法取得可信的介质物理序列号")
 
-    volume = run(["sg_logs", "-p", "0x17", "/dev/sg4"], timeout=20)
+    volume = run(["sg_logs", "-p", "0x17", sg_dev], timeout=20)
     if not volume["ok"]:
         raise RuntimeError("无法读取卷统计：" + volume["output"])
     write_protect = parse_field(volume["output"], "Write protect")
@@ -2136,7 +2212,7 @@ def inspect_format_candidate() -> dict:
     if not used_text.isdigit():
         raise RuntimeError("卷统计缺少可信的已用容量")
 
-    alerts = run(["sg_logs", "-p", "0x2e", "/dev/sg4"], timeout=20)
+    alerts = run(["sg_logs", "-p", "0x2e", sg_dev], timeout=20)
     if not alerts["ok"]:
         raise RuntimeError("无法读取 TapeAlert：" + alerts["output"])
     active_alerts = active_defined_tapealerts(alerts["output"])
@@ -2158,6 +2234,7 @@ def inspect_format_candidate() -> dict:
     return {
         "drive_serial": EXPECTED_DRIVE_SERIAL,
         "media_serial": media_serial,
+        "barcode": barcode,
         "media_generation": generation,
         "used_native_capacity_mb": int(used_text),
         "legacy_identity": detail,
@@ -5028,7 +5105,37 @@ def progress_snapshot() -> dict:
     return snapshot
 
 
+def default_format_labels(candidate: dict) -> tuple[str, str]:
+    compact = re.sub(r"[^A-Za-z0-9]", "", candidate["media_serial"]).upper()
+    if len(compact) < 6:
+        raise RuntimeError("介质序列号无法生成 LTFS 标签")
+    tape_serial = compact[:6]
+    barcode = re.sub(r"[^A-Za-z0-9]", "", str(candidate.get("barcode") or "")).upper()
+    if not barcode:
+        barcode = tape_serial
+    return tape_serial, f"LTO{candidate['media_generation']}-{compact}-{barcode}"
+
+
+def normalize_format_barcode(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("条码必须是字符串")
+    value = value.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{6}", value):
+        raise ValueError("条码须为 6 个英文字母或数字")
+    return value
+
+
+def normalize_format_volume_name(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("卷标必须是字符串")
+    value = value.strip(' ')
+    if value and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", value):
+        raise ValueError("卷标须为 1–64 个英文字母、数字或 . _ -，不支持空格及中文")
+    return value.upper()
+
+
 def create_format_preflight(client_ip: str) -> dict:
+    require_write_mode()
     with TAPE_CONTROL_LOCK, tape_start_lock(), DEVICE_PROBE_LOCK:
         if any_tape_job_active() or register_job_active() or import_job_active():
             raise RuntimeError("另一个磁带任务正在运行，不能格式化")
@@ -5043,8 +5150,14 @@ def create_format_preflight(client_ip: str) -> dict:
         if current.get("media_serial") == candidate["media_serial"]:
             if current.get("requires_manual_review") is True:
                 raise RuntimeError("该介质存在结果不确定的格式化记录，禁止再次格式化")
-            if current.get("status") == "passed":
-                raise RuntimeError("该介质刚刚格式化成功，请直接挂载，不要重复格式化")
+            # A successful format is still a valid new-format candidate.  The
+            # destructive confirmation in the format dialog is the explicit
+            # guard against accidentally erasing the cartridge; do not block
+            # a user who intentionally wants to format it again.
+        tape_serial, default_volume_name = default_format_labels(candidate)
+        default_barcode = re.sub(r"[^A-Za-z0-9]", "", str(candidate.get("barcode") or tape_serial)).upper()
+        if not re.fullmatch(r"[A-Z0-9]{6}", default_barcode):
+            default_barcode = tape_serial
         token = secrets.token_urlsafe(32)
         now = time.monotonic()
         with FORMAT_PREFLIGHT_LOCK:
@@ -5058,12 +5171,16 @@ def create_format_preflight(client_ip: str) -> dict:
                 "media_serial": candidate["media_serial"],
                 "expires": now + FORMAT_PREFLIGHT_TTL_SECONDS,
             }
-        return {**candidate, "preflight_token": token, "expires_in_seconds": FORMAT_PREFLIGHT_TTL_SECONDS}
+        return {**candidate, "tape_serial": tape_serial, "default_barcode": default_barcode, "default_volume_name": default_volume_name,
+                "preflight_token": token, "expires_in_seconds": FORMAT_PREFLIGHT_TTL_SECONDS}
 
 
 def start_format_job(data: dict, client_ip: str) -> dict:
+    require_write_mode()
     if data.get("confirm") is not True:
         raise ValueError("必须明确确认不可逆格式化")
+    requested_barcode = normalize_format_barcode(data.get("barcode", ""))
+    requested_volume_name = normalize_format_volume_name(data.get("volume_name", ""))
     token = str(data.get("preflight_token") or "")
     confirmation = str(data.get("confirmation") or "")
     with TAPE_CONTROL_LOCK, tape_start_lock(), TAPE_BROWSE_LOCK, DEVICE_PROBE_LOCK:
@@ -5084,11 +5201,9 @@ def start_format_job(data: dict, client_ip: str) -> dict:
             candidate = inspect_format_candidate()
             if candidate["media_serial"] != record["media_serial"]:
                 raise RuntimeError("介质已更换，拒绝格式化")
-            compact = re.sub(r"[^A-Za-z0-9]", "", candidate["media_serial"]).upper()
-            if len(compact) < 6:
-                raise RuntimeError("介质序列号无法生成 LTFS 标签")
-            tape_serial = compact[:6]
-            volume_name = f"FNOS-LTO{candidate['media_generation']}-{tape_serial}"
+            tape_serial, default_volume_name = default_format_labels(candidate)
+            tape_serial = requested_barcode or tape_serial
+            volume_name = requested_volume_name or default_volume_name
             created = datetime.now().astimezone().isoformat(timespec="seconds")
             job_id = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8]
             unit = f"fnos-tape-format-{job_id.lower()}"
@@ -5118,6 +5233,18 @@ def start_format_job(data: dict, client_ip: str) -> dict:
                 "--property=MemoryDenyWriteExecute=yes", "--property=TimeoutStopSec=900",
                 "--property=RuntimeMaxSec=2400",
                 "--setenv=TAPE_MONITOR_OPERATION_LOCK=" + str(OPERATION_LOCK),
+                "--setenv=TAPE_MONITOR_EXPECTED_DRIVE_SERIAL=" + str(EXPECTED_DRIVE_SERIAL),
+                *(["--setenv=" + name + "=" + value for name, value in zip(
+                    ("TAPE_MONITOR_ST_DEVICE", "TAPE_MONITOR_NST_DEVICE", "TAPE_MONITOR_SG_DEVICE"),
+                    configured_devices(),
+                )] if configured_devices() is not None else []),
+                "--setenv=TAPE_MONITOR_LTFS_MOUNT=" + str(TAPE_MOUNT_DIR),
+                "--setenv=TAPE_MONITOR_LTFS_SERVICE=" + str(LTFS_SERVICE),
+                "--setenv=TAPE_MONITOR_APP_DIR=" + str(APP_DIR),
+                "--setenv=TAPE_MONITOR_JOBS_DIR=" + str(JOBS_DIR),
+                "--setenv=TAPE_MONITOR_CHECKSUM_DIR=" + str(CHECKSUM_DIR),
+                "--setenv=TAPE_MONITOR_FORMAT_STATE=" + str(FORMAT_STATE_FILE),
+                "--setenv=TAPE_MONITOR_MAINTENANCE_FLAG=" + str(MAINTENANCE_FLAG),
                 "--working-directory=" + str(APP_DIR),
                 "/usr/bin/python3", str(FORMAT_WORKER), str(spec_path),
             ]
@@ -5275,7 +5402,7 @@ def start_register_batch_job(
                     pass
                 raise RuntimeError(f"staging 元数据已存在但不可信，请人工检查：{name}")
             info = source.lstat()
-            if info.st_size < 0 or info.st_size > STAGING_MAX_FILE_BYTES:
+            if info.st_size < 0 or info.st_size > staging_max_file_bytes():
                 raise ValueError(f"文件超过单文件暂存上限：{name}")
             items.append({
                 "name": name,
@@ -5434,9 +5561,9 @@ def folder_import_preflight(raw_path: str) -> dict:
                 raise RuntimeError("飞牛源目录包含非普通文件，已拒绝导入")
             if info.st_dev != source_device:
                 raise RuntimeError("飞牛源文件位于其他文件系统，已拒绝导入")
-            if info.st_size > STAGING_MAX_FILE_BYTES:
+            if info.st_size > staging_max_file_bytes():
                 raise RuntimeError(
-                    f"文件超过单文件 {STAGING_MAX_FILE_BYTES // 1024**3} GiB 暂存上限"
+                    f"文件超过单文件 {tape_settings.format_limit(staging_max_file_bytes())}暂存上限"
                 )
             safe_staging_path(name)
             file_count += 1
@@ -5511,7 +5638,7 @@ def start_import_job(
             "import_mode": import_mode,
             **({"archive_filename": archive_filename} if import_mode == "zip" else {}),
             **({"compression_level": compression_level} if import_mode == "zip" else {}),
-            "max_file_bytes": STAGING_MAX_FILE_BYTES,
+            "max_file_bytes": staging_max_file_bytes(),
             "max_total_bytes": STAGING_MAX_TOTAL_BYTES,
             "min_free_bytes": STAGING_MIN_FREE_BYTES,
         }
@@ -5565,6 +5692,7 @@ def start_import_job(
 
 def _prepare_archive_root() -> None:
     """Ensure Archive exists without granting the long-lived Web unit LTFS writes."""
+    require_write_mode()
     try:
         archive_root.validate_archive_root(TAPE_MOUNT_DIR)
         return
@@ -5619,6 +5747,10 @@ def _archive_root_worker_launch_command(
     ]
     if wait:
         command.extend(("--wait", "--pipe"))
+    else:
+        # LTFS may take minutes to load a cartridge. A queued dependent helper
+        # must not hold the HTTP request until that service becomes active.
+        command.append("--no-block")
     if after_ltfs:
         command.extend((
             "--property=After=" + LTFS_SERVICE,
@@ -5701,6 +5833,8 @@ def _stage_archive_root_worker() -> Path:
 
 def _schedule_archive_root_after_mount() -> dict:
     """Queue Archive initialization behind a successful LTFS activation."""
+    if READ_ONLY:
+        return {"skipped": True, "reason": READ_ONLY_REASON}
     if not ARCHIVE_ROOT_WORKER.is_file() or ARCHIVE_ROOT_WORKER.is_symlink():
         raise RuntimeError("Archive 根目录初始化 helper 不存在或不可信")
     unit = f"fnos-tape-prepare-root-{uuid.uuid4().hex[:12]}.service"
@@ -5766,6 +5900,7 @@ def start_archive_job(
     *,
     batch_workflow_job_id: str | None = None,
 ) -> dict:
+    require_write_mode()
     if not isinstance(verification_mode, str) or verification_mode not in {"quick", "full"}:
         raise ValueError("校验模式必须是 quick 或 full")
     with TAPE_CONTROL_LOCK, tape_start_lock(), ARCHIVE_START_LOCK, TAPE_BROWSE_LOCK:
@@ -5791,8 +5926,10 @@ def start_archive_job(
         # freezing the old v1 root-stat fingerprint changed root mtime/nlink and
         # falsely looked like a remount. Prepare and validate it first; v2 also
         # binds the session to stable LTFS service activation evidence.
-        _prepare_archive_root()
         media = mounted_media_identity()
+        if tape_access_policy(media)["read_only"]:
+            raise RuntimeError(tape_access_policy(media)["reason"])
+        _prepare_archive_root()
         eligible_names = set(staging_snapshot()["eligible_files"])
         file_specs = []
         for name in names:
@@ -6710,6 +6847,8 @@ def request_task_pause(kind: str, job_id: str) -> dict:
 
 
 def continue_or_release_task(kind: str, job_id: str, *, release: bool = False) -> dict:
+    if kind == "archive" and not release:
+        require_write_mode()
     with BATCH_ORCHESTRATION_LOCK, ARCHIVE_ORCHESTRATION_LOCK, TAPE_CONTROL_LOCK, tape_start_lock(), TAPE_BROWSE_LOCK:
         reservation = task_control_snapshot()
         if reservation.get("kind") != kind or reservation.get("job_id") != job_id or public_task_control().get("status") != "paused":
@@ -10701,6 +10840,7 @@ def _read_trusted_json_file(path: Path, maximum: int = MAX_DELETE_STATE_BYTES) -
 
 
 def _validate_delete_medium_and_worker() -> dict:
+    require_write_mode()
     if not DELETE_WORKER.is_file() or DELETE_WORKER.is_symlink():
         raise RuntimeError("磁带目录删除 worker 不存在或不可信")
     media = mounted_media_identity()
@@ -10716,6 +10856,7 @@ def _delete_conflict_detail(exc: Exception, fallback: str) -> str:
     """Expose known admission failures, not arbitrary exception/launcher output."""
     reason = str(exc)
     public_reasons = {
+        READ_ONLY_REASON,
         "另一个磁带或暂存任务正在启动",
         "另一个磁带操作正在运行",
         "另一个磁带任务正在运行",
@@ -10739,6 +10880,7 @@ def _delete_conflict_detail(exc: Exception, fallback: str) -> str:
 
 def create_directory_delete_preflight(raw_path: str, client_ip: str) -> dict:
     """Build one medium-bound, metadata-only, short-lived delete preview."""
+    require_write_mode()
     path = tape_directory_delete.validate_managed_directory_path(raw_path)
     with TAPE_CONTROL_LOCK, tape_start_lock(), TAPE_BROWSE_LOCK:
         _ensure_no_conflicting_tape_job()
@@ -10785,6 +10927,7 @@ def create_directory_delete_preflight(raw_path: str, client_ip: str) -> dict:
 
 
 def start_tape_directory_delete_job(data: dict, client_ip: str) -> dict:
+    require_write_mode()
     if data.get("confirm") is not True:
         raise ValueError("必须明确确认 LTFS 目录递归删除")
     token = str(data.get("preflight_token") or "")
@@ -12010,7 +12153,7 @@ def _stable_json_sha256(value: object) -> str:
     ).hexdigest()
 
 
-def _ensure_manual_review_resolution_idle(job_id: str) -> None:
+def _ensure_manual_review_resolution_idle(job_id: str, *, release_only: bool = False) -> None:
     archive = archive_job_snapshot()
     if (
         archive.get("job_id") != job_id
@@ -12019,6 +12162,7 @@ def _ensure_manual_review_resolution_idle(job_id: str) -> None:
     ):
         raise RuntimeError("待复核归档任务已变化，请刷新页面")
     other_jobs = (
+        reload_job_snapshot(),
         eject_job_snapshot(),
         format_job_snapshot(),
         verify_job_snapshot(),
@@ -12029,12 +12173,71 @@ def _ensure_manual_review_resolution_idle(job_id: str) -> None:
     )
     if any(
         job.get("status") in {"queued", "running"}
-        or job.get("requires_manual_review") is True
+        or (not release_only and job.get("requires_manual_review") is True)
         for job in other_jobs
     ):
         raise RuntimeError("存在其他运行中或待人工复核的任务")
     if MAINTENANCE_FLAG.exists():
         raise RuntimeError("设备处于维护模式")
+    if release_only:
+        # A failed queue can be reviewed after its failed child. A live queue
+        # must not race this explicit abandonment of that child.
+        if batch_job_snapshot().get("status") in {"queued", "running"}:
+            raise RuntimeError("批处理队列仍在运行，请等待队列停止后复核")
+        if playback_activity_snapshot().get("active"):
+            raise RuntimeError("播放或缓存任务仍在运行，请先停止后复核")
+        for path in JOBS_DIR.iterdir():
+            if not ARCHIVE_STATE_NAME_RE.fullmatch(path.name):
+                continue
+            other = _read_trusted_json_file(path)
+            if other.get("job_id") != job_id and other.get("status") in {"queued", "running"}:
+                raise RuntimeError("其他归档任务仍在运行，请稍后复核")
+
+
+def _strict_archive_release_review(job_id: str) -> tuple[dict, dict, dict]:
+    """Release a stopped failed job without making any claims about tape data.
+
+    Deliberately never traverse LTFS, require its old mount session, remove a
+    partial file, or issue a SCSI command. Faulted/unmounted media must not
+    prevent the operator from ending a dead task and using safe eject.
+    """
+    state = _read_trusted_json_file(_archive_state_file(job_id))
+    spec = _trusted_archive_spec(job_id)
+    if not (
+        state.get("job_id") == job_id
+        and state.get("unit") == spec["unit"]
+        and state.get("status") == "failed"
+        and state.get("requires_manual_review") is True
+        and state.get("requested_files") == spec["files"]
+        and state.get("verification_mode") == spec["verification_mode"]
+        and state.get("media_serial") == spec["media"].get("media_serial")
+        and type(state.get("results")) is list
+        and type(state.get("completed_files")) is int
+        and 0 <= state["completed_files"] <= len(spec["files"])
+    ):
+        raise RuntimeError("待解除任务与冻结归档记录不一致，未修改任务")
+    if not _transient_unit_absence_proven(spec["unit"]):
+        raise RuntimeError("原归档进程尚未确认退出，不能解除占用")
+    verify_id = state.get("verify_job_id")
+    if verify_id:
+        _archive_state_file(verify_id)  # Validate before constructing a unit name.
+        if not _transient_unit_absence_proven(f"fnos-tape-verify-{verify_id.lower()}.service"):
+            raise RuntimeError("关联回读进程尚未确认退出，不能解除占用")
+    evidence = {
+        "kind": "archive",
+        "job_id": job_id,
+        "media_serial": state["media_serial"],
+        "resolution": "release-failed-task",
+        "total_files": len(spec["files"]),
+        "recorded_completed_files": state["completed_files"],
+        "failed_phase": state.get("failed_phase") or state.get("phase"),
+        "failure": _public_job_text(state.get("error"), fallback="详见任务日志中的原始错误"),
+        "media_result": "unverified",
+        "worker_exit_confirmed": True,
+        "state_sha256": _stable_json_sha256(state),
+        "spec_sha256": _stable_json_sha256(spec),
+    }
+    return state, spec, evidence
 
 
 def _ensure_batch_manual_review_resolution_idle(job_id: str) -> None:
@@ -12630,11 +12833,15 @@ def _strict_batch_manual_review(job_id: str) -> tuple[dict, dict, dict]:
     return state, spec, evidence
 
 
-def create_manual_review_preflight(kind: str, job_id: str, session_id: str) -> dict:
+def create_manual_review_preflight(
+    kind: str, job_id: str, session_id: str, *, release_only: bool = False,
+) -> dict:
     if kind not in {"archive", "batch"}:
         raise ValueError("当前只支持归档或批处理队列的安全复核解除")
     if not session_id:
         raise ValueError("缺少有效 Web 会话")
+    if type(release_only) is not bool or (release_only and kind != "archive"):
+        raise ValueError("仅解除占用模式只适用于失败归档任务")
     if kind == "batch":
         with (
             BATCH_ORCHESTRATION_LOCK,
@@ -12649,6 +12856,8 @@ def create_manual_review_preflight(kind: str, job_id: str, session_id: str) -> d
             _state, _spec, evidence = _strict_batch_manual_review(job_id)
     else:
         with (
+            BATCH_ORCHESTRATION_LOCK,
+            ARCHIVE_ORCHESTRATION_LOCK,
             TAPE_CONTROL_LOCK,
             tape_start_lock(),
             ARCHIVE_START_LOCK,
@@ -12656,8 +12865,9 @@ def create_manual_review_preflight(kind: str, job_id: str, session_id: str) -> d
             operation_lock(),
             staging_operation_lock(),
         ):
-            _ensure_manual_review_resolution_idle(job_id)
-            _state, _spec, evidence = _strict_archive_capacity_review(job_id)
+            _ensure_manual_review_resolution_idle(job_id, release_only=release_only)
+            review = _strict_archive_release_review if release_only else _strict_archive_capacity_review
+            _state, _spec, evidence = review(job_id)
     token = secrets.token_urlsafe(32)
     moment = time.monotonic()
     with MANUAL_REVIEW_PREFLIGHT_LOCK:
@@ -12670,6 +12880,7 @@ def create_manual_review_preflight(kind: str, job_id: str, session_id: str) -> d
             "session_id": session_id,
             "job_id": job_id,
             "kind": kind,
+            "release_only": release_only,
             "state_sha256": evidence["state_sha256"],
             "evidence_sha256": _stable_json_sha256(evidence),
             "expires": moment + MANUAL_REVIEW_PREFLIGHT_TTL_SECONDS,
@@ -12680,6 +12891,10 @@ def create_manual_review_preflight(kind: str, job_id: str, session_id: str) -> d
         "expires_in_seconds": MANUAL_REVIEW_PREFLIGHT_TTL_SECONDS,
         "confirmation_phrase": "确认复核",
         "warning": (
+            "确认后仅解除失败任务占用，随后可使用安全退带。任务仍为失败，磁带内容与残留文件未验证；"
+            "原始错误、校验结果、暂存文件和磁带残留均保留，不会自动重试、清理文件或签发清理授权。"
+            if release_only
+            else
             "解除后批处理队列会保持失败终态，只关闭 Web 人工复核锁。"
             "系统不会自动继续写入、回读校验或退带；所有未完成阶段需要稍后手动执行。"
             if kind == "batch"
@@ -12699,7 +12914,7 @@ def _write_manual_review_evidence_file(path: Path, payload: dict) -> None:
     try:
         existing = _read_trusted_json_file(path)
     except FileNotFoundError:
-        atomic_json_file(path, payload)
+        _durable_json_file(path, payload)
         return
     if not _exact_json_equal(existing, payload):
         raise RuntimeError("已有人工复核审计文件与当前证据冲突")
@@ -12800,7 +13015,10 @@ def resolve_manual_review(data: dict, session_id: str) -> dict:
         raise ValueError("人工复核预检类型无效")
 
     job_id = preflight["job_id"]
+    release_only = preflight.get("release_only") is True
     with (
+        BATCH_ORCHESTRATION_LOCK,
+        ARCHIVE_ORCHESTRATION_LOCK,
         TAPE_CONTROL_LOCK,
         tape_start_lock(),
         ARCHIVE_START_LOCK,
@@ -12808,8 +13026,9 @@ def resolve_manual_review(data: dict, session_id: str) -> dict:
         operation_lock(),
         staging_operation_lock(),
     ):
-        _ensure_manual_review_resolution_idle(job_id)
-        state, _spec, evidence = _strict_archive_capacity_review(job_id)
+        _ensure_manual_review_resolution_idle(job_id, release_only=release_only)
+        review = _strict_archive_release_review if release_only else _strict_archive_capacity_review
+        state, _spec, evidence = review(job_id)
         if (
             evidence["state_sha256"] != preflight["state_sha256"]
             or _stable_json_sha256(evidence) != preflight["evidence_sha256"]
@@ -12835,54 +13054,69 @@ def resolve_manual_review(data: dict, session_id: str) -> dict:
 
         resolved = dict(state)
         verification_completed = evidence.get("verification_completed") is True
-        resolved.update({
-            "status": "failed",
-            "phase": "manual-review-resolved",
-            "updated_at": reviewed_at,
-            "requires_manual_review": False,
-            "needs_recovery": False,
-            "mutation_started": False,
-            "mutation_target": None,
-            "current_file": None,
-            "current_index": evidence["completed_files"],
-            "current_bytes": 0,
-            "current_size": 0,
-            "pending_auto_verify": False,
-            "readback_status": (
-                state.get("readback_status")
-                if verification_completed
-                else (
-                    "pending"
-                    if evidence["requires_full_readback"]
-                    else "not-requested"
-                )
-            ),
-            "proof_status": (
-                state.get("proof_status")
-                if verification_completed
-                else (
-                    "pending"
-                    if evidence["requires_full_readback"]
-                    else "not-requested"
-                )
-            ),
-            "reviewed_at": reviewed_at,
-            "review_resolution": evidence["resolution"],
-            "review_audit_file": audit_path.name,
-            "review_audit_sha256": audit_sha256,
-            "message": (
-                (
-                    f"人工复核已完成并解除阻断：确认 {evidence['verified_files']} 个已写入文件"
-                    "的 O_DIRECT 与 SHA-256 校验通过，"
-                    f"{evidence['pending_files']} 个文件未写入并保留在暂存区"
-                )
-                if verification_completed
-                else (
-                    f"人工复核已完成并解除阻断：确认 {evidence['completed_files']} 个文件已提交，"
-                    f"{evidence['pending_files']} 个文件未写入并保留在暂存区"
-                )
-            ),
-        })
+        if release_only:
+            resolved.update({
+                "status": "failed",
+                "phase": "manual-review-resolved",
+                "updated_at": reviewed_at,
+                "requires_manual_review": False,
+                "needs_recovery": False,
+                "pending_auto_verify": False,
+                "reviewed_at": reviewed_at,
+                "review_resolution": evidence["resolution"],
+                "review_audit_file": audit_path.name,
+                "review_audit_sha256": audit_sha256,
+                "message": "已解除失败任务占用，可安全退带；磁带内容未验证，错误记录与文件均保留",
+            })
+        else:
+            resolved.update({
+                "status": "failed",
+                "phase": "manual-review-resolved",
+                "updated_at": reviewed_at,
+                "requires_manual_review": False,
+                "needs_recovery": False,
+                "mutation_started": False,
+                "mutation_target": None,
+                "current_file": None,
+                "current_index": evidence["completed_files"],
+                "current_bytes": 0,
+                "current_size": 0,
+                "pending_auto_verify": False,
+                "readback_status": (
+                    state.get("readback_status")
+                    if verification_completed
+                    else (
+                        "pending"
+                        if evidence["requires_full_readback"]
+                        else "not-requested"
+                    )
+                ),
+                "proof_status": (
+                    state.get("proof_status")
+                    if verification_completed
+                    else (
+                        "pending"
+                        if evidence["requires_full_readback"]
+                        else "not-requested"
+                    )
+                ),
+                "reviewed_at": reviewed_at,
+                "review_resolution": evidence["resolution"],
+                "review_audit_file": audit_path.name,
+                "review_audit_sha256": audit_sha256,
+                "message": (
+                    (
+                        f"人工复核已完成并解除阻断：确认 {evidence['verified_files']} 个已写入文件"
+                        "的 O_DIRECT 与 SHA-256 校验通过，"
+                        f"{evidence['pending_files']} 个文件未写入并保留在暂存区"
+                    )
+                    if verification_completed
+                    else (
+                        f"人工复核已完成并解除阻断：确认 {evidence['completed_files']} 个文件已提交，"
+                        f"{evidence['pending_files']} 个文件未写入并保留在暂存区"
+                    )
+                ),
+            })
         _write_current_task_state(_archive_state_file(job_id), resolved)
         published = _read_trusted_json_file(_archive_state_file(job_id))
         if not _exact_json_equal(published, resolved):
@@ -12900,11 +13134,13 @@ def resolve_manual_review(data: dict, session_id: str) -> dict:
                 "completed_files", "completed_bytes", "pending_files",
                 "pending_bytes", "requires_full_readback",
             )
+            if key in evidence
         } | {
             key: evidence[key]
             for key in (
                 "verified_files", "verified_bytes", "verification_completed",
                 "verification_result", "verification_completed_at", "verify_job_id",
+                "media_result", "recorded_completed_files", "worker_exit_confirmed",
             )
             if key in evidence
         },
@@ -14174,6 +14410,7 @@ def archive_orchestration_loop() -> None:
 
 
 def start_tape_delete_job(data: dict) -> dict:
+    require_write_mode()
     if data.get("confirm") is not True:
         raise ValueError("必须明确确认 LTFS 逻辑删除")
     raw_path = str(data.get("path") or "")
@@ -14946,6 +15183,7 @@ def _selected_batch_written_paths(state: dict, spec: dict) -> list[str]:
 
 
 def start_archive_batch_workflow(raw_names: list[str], raw_options: dict, media_serial: str, *, per_file_cleanup: bool = False) -> dict:
+    require_write_mode()
     if (not isinstance(raw_options, dict) or set(raw_options) != {"verify", "cleanup", "eject"}
         or any(type(value) is not bool for value in raw_options.values())):
         raise ValueError("写入后续任务选项无效")
@@ -14998,6 +15236,8 @@ def start_register_batch_workflow(raw_names: list[str], raw_options: dict, *,
     if sum(len(name.encode("utf-8")) for name in names) > REGISTER_QUEUE_MAX_PATH_BYTES:
         raise ValueError("待登记文件路径总长度超过安全上限")
     options = _batch_workflow_options(raw_options)
+    if options["write"]:
+        require_write_mode()
 
     with BATCH_START_LOCK, TAPE_CONTROL_LOCK, tape_start_lock(), STAGING_LOCK:
         _ensure_no_conflicting_tape_job()
@@ -16029,6 +16269,8 @@ def control_ltfs_service(action: str, *, known_media_only: bool = False) -> dict
                     raise RuntimeError("当前不是待恢复的原磁带，请先安全退带")
                 media["mount_requested_at"] = positioned_at
                 tape_catalog.set_current_media(media, CHECKSUM_DIR)
+                if READ_ONLY and str(media.get("write_protect")) != "1":
+                    raise RuntimeError("只读模式要求磁带物理写保护：请安全退带，拨到锁定位置后重新插入")
             finally:
                 release_operation_lock(lock_fd)
         elif recovery is not None:
@@ -16044,7 +16286,7 @@ def control_ltfs_service(action: str, *, known_media_only: bool = False) -> dict
         if not result["ok"]:
             raise RuntimeError(result["output"] or f"systemctl {action} failed")
         archive_root_initializer = None
-        if action == "start":
+        if action == "start" and not tape_access_policy(media)["read_only"]:
             archive_root_initializer = _schedule_archive_root_after_mount()
         with CACHE_LOCK:
             CACHE["generation"] += 1
@@ -16065,9 +16307,9 @@ def control_ltfs_service(action: str, *, known_media_only: bool = False) -> dict
             "media": media,
             "archive_root_initializer": archive_root_initializer,
             "message": (
-                "LTFS 挂载和归档目录初始化任务已启动"
+                ("只读 LTFS 挂载已启动" if tape_access_policy(media)["read_only"] else "LTFS 挂载和归档目录初始化任务已启动")
                 if action == "start"
-                else "LTFS 正在安全卸载并写回索引"
+                else "LTFS 正在安全卸载"
             ),
         }
 
@@ -16208,9 +16450,9 @@ def staging_snapshot() -> dict:
             state_label = "元数据异常，禁止写带"
         else:
             state = "unregistered"
-            if file_stat.st_size > STAGING_MAX_FILE_BYTES:
-                limit_gib = STAGING_MAX_FILE_BYTES // 1024**3
-                state_label = f"手工复制，超过单文件 {limit_gib} GiB 上限"
+            if file_stat.st_size > staging_max_file_bytes():
+                limit_bytes = staging_max_file_bytes()
+                state_label = f"手工复制，超过单文件 {tape_settings.format_limit(limit_bytes)} 上限"
             else:
                 state_label = "手工复制，待计算 SHA-256；完成后可勾选写入"
         strict_staging_identity = bool(
@@ -16228,7 +16470,7 @@ def staging_snapshot() -> dict:
                 )
             )
         )
-        registerable = state == "unregistered" and 0 <= file_stat.st_size <= STAGING_MAX_FILE_BYTES
+        registerable = state == "unregistered" and 0 <= file_stat.st_size <= staging_max_file_bytes()
         entries.append({
             "name": relative,
             "basename": path.name,
@@ -16262,14 +16504,32 @@ def staging_snapshot() -> dict:
             "registerable": registerable,
             "register_blocked_reason": (
                 None if registerable or state != "unregistered"
-                else f"文件超过单文件 {STAGING_MAX_FILE_BYTES // 1024**3} GiB 上限"
+                else f"文件超过单文件 {tape_settings.format_limit(staging_max_file_bytes())}上限"
             ),
         })
     # Stable total order: newest first, canonical NFC relative path ascending on ties.
     entries.sort(key=lambda item: item["name"])
     entries.sort(key=lambda item: item["uploaded_at"], reverse=True)
     mounted = ltfs_is_mounted()
-    current_media = mounted_media_identity() if mounted else {}
+    mount_identity_deferred = False
+    mount_identity_error = ""
+    if mounted:
+        try:
+            current_media = mounted_media_identity()
+        except RuntimeError as exc:
+            # During format/eject/mount transitions the FUSE mount can remain
+            # visible for a short time while the LTFS unit has no stable
+            # InvocationID.  Keep the staging endpoint readable and disable
+            # tape writes until the next poll sees a stable session.
+            if MAINTENANCE_FLAG.exists():
+                mounted = False
+                current_media = {}
+                mount_identity_deferred = True
+                mount_identity_error = str(exc)
+            else:
+                raise
+    else:
+        current_media = {}
     current_media_serial = str(current_media.get("media_serial") or "") if current_media.get("present") is not False else ""
     for item in entries:
         target_path = tape_catalog.safe_tape_path(str(item.get("tape_path") or f"Archive/{item['name']}"))
@@ -16495,8 +16755,11 @@ def staging_snapshot() -> dict:
         )
         item.pop("_archive_marked", None)
         item.pop("_cleanup_binding", None)
-    enabled = mounted and bool(current_media_serial) and not MAINTENANCE_FLAG.exists() and manual_review is None and not any((batching, active, ejecting, verifying, deleting, registering, importing, cleaning)) and bool(eligible)
-    if manual_review is not None:
+    access = tape_access_policy(tape_catalog.get_current_media(CHECKSUM_DIR) if mounted else {})
+    enabled = not access["read_only"] and mounted and bool(current_media_serial) and not MAINTENANCE_FLAG.exists() and manual_review is None and not any((batching, active, ejecting, verifying, deleting, registering, importing, cleaning)) and bool(eligible)
+    if access["read_only"]:
+        reason = access["reason"]
+    elif manual_review is not None:
         label, blocked_job = manual_review
         reason = f"{label}任务 {blocked_job.get('job_id') or '—'} 需要人工复核，相关操作已阻断；请查看任务日志"
     elif batching:
@@ -16541,13 +16804,16 @@ def staging_snapshot() -> dict:
         "unregistered_count": len(unregistered),
         "used_bytes": used,
         "quota_bytes": STAGING_MAX_TOTAL_BYTES,
-        "max_file_bytes": STAGING_MAX_FILE_BYTES,
+        "max_file_bytes": staging_max_file_bytes(),
         "disk_free_bytes": usage.free,
         "disk_total_bytes": usage.total,
         "disk_used_bytes": usage.used,
         "tape_capacity": tape_capacity_snapshot(job, probe_idle=True,
             jobs=(job, eject, verify, delete, register, batch, import_job, cleanup, format_state)),
         "ltfs_mounted": mounted,
+        "staging_read_deferred": mount_identity_deferred,
+        "staging_read_deferred_reason": mount_identity_error or None,
+        "access": access,
         "tape_write_enabled": enabled,
         "tape_write_reason": reason,
         "recovery_media_control_allowed": recovery_media_control is not None,
@@ -17052,7 +17318,12 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 return 403, "登记请求 Origin 不受信任"
             normalized_origin = (origin_scheme, origin_host, origin_port)
-        if not local_host_allowed:
+        direct_origin_allowed = (
+            normalized_origin in DIRECT_REGISTER_ORIGINS
+            and self.headers.get("Sec-Fetch-Site", "").lower() in {"", "same-origin"}
+            and any(ipaddress.ip_address(self.client_address[0]) in network for network in ALLOWED_NETWORKS)
+        )
+        if not local_host_allowed and not direct_origin_allowed:
             try:
                 proxy_address = ipaddress.ip_address(self.client_address[0])
             except ValueError:
@@ -17676,7 +17947,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        if parsed.path == "/":
+        if parsed.path in {"/", "/setup", "/setup/"}:
+            try:
+                settings = installation_settings_snapshot()
+            except (ValueError, RuntimeError, OSError) as exc:
+                self.send_bytes(409, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
+                return
+            setup_page = parsed.path != "/"
+            if settings["setup_required"] != setup_page:
+                destination = "/setup" if settings["setup_required"] else "/#settings"
+                self.send_bytes(303, "text/plain; charset=utf-8", b"", {"Location": destination})
+                return
+            if setup_page:
+                try:
+                    page = (WEB_DIR / "setup.html").read_bytes()
+                except OSError:
+                    self.send_bytes(503, "text/plain; charset=utf-8", "首次配置页面未安装".encode())
+                    return
+                self.send_bytes(200, "text/html; charset=utf-8", page)
+                return
             try:
                 page = HTML_PATH.read_bytes()
             except OSError:
@@ -17697,11 +17986,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_bytes(200, "text/html; charset=utf-8", page)
         elif parsed.path.startswith("/catalog/"):
             self.send_public_catalog(parsed.path)
-        elif parsed.path in {"/qrcode.js", "/qrcode_UTF8.js", "/play.js"}:
+        elif parsed.path in {"/qrcode.js", "/qrcode_UTF8.js", "/play.js", "/settings.js"}:
             if parsed.path == "/qrcode.js":
                 script_path = QRCODE_JS_PATH
             elif parsed.path == "/qrcode_UTF8.js":
                 script_path = QRCODE_UTF8_JS_PATH
+            elif parsed.path == "/settings.js":
+                script_path = WEB_DIR / "settings.js"
             else:
                 script_path = PLAYBACK_JS_PATH
             try:
@@ -17833,6 +18124,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_bytes(200, "application/json; charset=utf-8", json_bytes(snapshot))
             except ValueError as exc:
                 self.send_bytes(400, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
+        elif parsed.path == "/api/installation/settings":
+            try:
+                self.send_bytes(200, "application/json; charset=utf-8", json_bytes(installation_settings_snapshot()))
+            except (ValueError, RuntimeError, OSError) as exc:
+                self.send_bytes(409, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
         elif parsed.path == "/api/tape/label":
             media_serial = parse_qs(parsed.query).get("media_serial", [None])[0]
             try:
@@ -17842,7 +18138,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_bytes(400, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
             except FileNotFoundError as exc:
                 self.send_bytes(404, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
-            except RuntimeError as exc:
+            except (RuntimeError, OSError) as exc:
                 self.send_bytes(409, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
         elif parsed.path == "/api/tape/file":
             raw_path = parse_qs(parsed.query).get("path", [""])[0]
@@ -17898,9 +18194,13 @@ class Handler(BaseHTTPRequestHandler):
         if length < 0:
             self.send_bytes(411, "application/json; charset=utf-8", json_bytes({"error": "缺少有效的 Content-Length"}))
             return
-        if length > STAGING_MAX_FILE_BYTES:
-            limit_gib = STAGING_MAX_FILE_BYTES // 1024**3
-            self.send_bytes(413, "application/json; charset=utf-8", json_bytes({"error": f"文件超过单文件 {limit_gib} GiB 限制"}))
+        try:
+            limit_bytes = staging_max_file_bytes()
+        except (ValueError, RuntimeError, OSError) as exc:
+            self.send_bytes(409, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
+            return
+        if length > limit_bytes:
+            self.send_bytes(413, "application/json; charset=utf-8", json_bytes({"error": f"文件超过单文件 {tape_settings.format_limit(limit_bytes)} 限制"}))
             return
         try:
             query = parse_qs(parsed.query)
@@ -17933,11 +18233,11 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 current = staging_snapshot()["used_bytes"]
                 if current + length > STAGING_MAX_TOTAL_BYTES:
-                    quota_gib = STAGING_MAX_TOTAL_BYTES // 1024**3
-                    self.send_bytes(507, "application/json; charset=utf-8", json_bytes({"error": f"暂存队列超过 {quota_gib} GiB 配额"}))
+                    quota_label = tape_settings.format_limit(STAGING_MAX_TOTAL_BYTES)
+                    self.send_bytes(507, "application/json; charset=utf-8", json_bytes({"error": f"暂存队列超过 {quota_label} 配额"}))
                     return
                 if shutil.disk_usage(STAGING_DIR).free - length < STAGING_MIN_FREE_BYTES:
-                    self.send_bytes(507, "application/json; charset=utf-8", json_bytes({"error": "磁盘剩余空间不足，必须保留至少 10 GiB"}))
+                    self.send_bytes(507, "application/json; charset=utf-8", json_bytes({"error": f"磁盘剩余空间不足，必须保留至少 {tape_settings.format_limit(STAGING_MIN_FREE_BYTES)}"}))
                     return
 
                 digest = hashlib.sha256()
@@ -18075,7 +18375,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/tape/archive-workflow", "/api/tape/verify-workflow",
             "/api/tape/task-pause", "/api/tape/task-continue", "/api/tape/task-release",
             "/api/staging/register",
-            "/api/tape/reload",
+            "/api/tape/reload", "/api/installation/settings",
         }:
             guard = self.register_request_guard()
             if guard is not None:
@@ -18117,7 +18417,12 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
         try:
-            if parsed.path == "/api/tape/playback-token":
+            if parsed.path == "/api/installation/settings":
+                if not self.headers.get("Origin"):
+                    raise ValueError("安装配置只能从同源 Web 页面保存")
+                settings = save_installation_settings(self.read_json_body(maximum=4096))
+                self.send_bytes(200, "application/json; charset=utf-8", json_bytes({"ok": True, **settings}))
+            elif parsed.path == "/api/tape/playback-token":
                 data = self.read_json_body(maximum=4096)
                 if not set(data).issubset({"path", "player"}) or "path" not in data:
                     raise ValueError("播放请求包含未知字段")
@@ -18277,7 +18582,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             elif parsed.path == "/api/tasks/manual-review-preflight":
                 data = self.read_json_body(maximum=4096)
-                if set(data) != {"kind", "job_id"}:
+                if not {"kind", "job_id"} <= set(data) or set(data) - {"kind", "job_id", "release_only"}:
                     raise ValueError("人工复核预检请求包含未知字段")
                 session_id, set_cookie = self.session_identity(create=True)
                 if not session_id:
@@ -18286,6 +18591,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("kind") or ""),
                     str(data.get("job_id") or ""),
                     session_id,
+                    release_only=data.get("release_only", False),
                 )
                 headers = {"Set-Cookie": set_cookie} if set_cookie else None
                 self.send_bytes(

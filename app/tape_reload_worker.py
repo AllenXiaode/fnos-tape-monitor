@@ -48,10 +48,10 @@ def require_unmounted() -> None:
 
 def require_drive(sg_device: str, serial: str) -> None:
     result = run_command(["sg_inq", sg_device], 15)
-    if (not result["ok"] or parse_field(result["output"], "Unit serial number") != serial
-            or parse_field(result["output"], "Vendor identification") != "IBM"
-            or parse_field(result["output"], "Product identification") != "ULTRIUM-HH6"):
-        raise RuntimeError("磁带机型号或序列号不匹配，未发送装载命令")
+    if (not result["ok"] or result.get("timed_out")
+            or parse_field(result["output"], "Unit serial number") != serial
+            or not re.search(r"\bPDT=1(?:\s|$)", result["output"])):
+        raise RuntimeError("设备不是磁带机或序列号不匹配，未发送装载命令")
 
 
 def main(raw_spec_path: str, expected_hash: str) -> int:
