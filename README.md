@@ -9,6 +9,7 @@
 - Docker 默认仅配置 `HOME_DIR` 和 `STAGING_DIR` 两条数据目录映射，支持独立暂存盘。
 - 首次独立配置页与常驻“设置”：网页名称、二维码地址和单文件上限。
 - 磁带机状态、LTFS 挂载与受控退带、格式化、磁带目录管理。
+- 磁带回带维护页：按已登记磁带记录年度回带日期和到期提示；执行前核对双分区，选择容量较大的分区完成一次带头→逻辑末端→带头行程。
 - 浏览器上传、服务器目录导入和 ZIP 打包，持久暂存队列。
 - 归档、独立 O_DIRECT / SHA-256 完整回读、校验后清理和任务恢复。
 - 基于磁盘 catalog 的目录检索、分享目录、磁带盒封面打印。
@@ -22,7 +23,7 @@
 - [首次启动向导设计](docs/first-run-setup.md)
 - [当前部署参考与限制](deploy/README.md)
 - [完整技术盘点](docs/configuration-checklist.md)
-- [88 项环境变量索引](docs/environment-reference.md)
+- [90 项环境变量索引](docs/environment-reference.md)
 - [高级环境变量示例](config/tape-monitor.advanced.env.example)
 
 ## 仓库结构

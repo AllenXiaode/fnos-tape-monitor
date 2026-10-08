@@ -48,6 +48,7 @@ import tape_directory_delete
 import tape_directory_download
 import tape_label
 import tape_settings
+import tape_maintenance
 import ltfs_physical_read
 import proof_namespace_runtime
 import staging_cleanup
@@ -186,6 +187,14 @@ VERIFY_WORKER = Path(os.environ.get("TAPE_MONITOR_VERIFY_WORKER", str(APP_DIR / 
 VERIFY_STATE_FILE = Path(os.environ.get("TAPE_MONITOR_VERIFY_STATE", str(JOBS_DIR / "tape-verify.json")))
 VERIFY_QUEUE_MAX_FILES = 1000
 VERIFY_QUEUE_MAX_PATH_BYTES = 256 * 1024
+MAINTENANCE_WORKER = Path(os.environ.get(
+    "TAPE_MONITOR_MAINTENANCE_WORKER",
+    str(APP_DIR / "tape_maintenance_worker.py"),
+))
+MAINTENANCE_STATE_FILE = Path(os.environ.get(
+    "TAPE_MONITOR_MAINTENANCE_STATE",
+    str(JOBS_DIR / "tape-maintenance.json"),
+))
 DELETE_WORKER = Path(os.environ.get("TAPE_MONITOR_DELETE_WORKER", str(APP_DIR / "tape_delete_worker.py")))
 DELETE_STATE_FILE = Path(os.environ.get("TAPE_MONITOR_DELETE_STATE", str(JOBS_DIR / "tape-delete-v3.json")))
 REGISTER_WORKER = Path(os.environ.get("TAPE_MONITOR_REGISTER_WORKER", str(APP_DIR / "tape_stage_register_worker.py")))
@@ -307,7 +316,7 @@ TASK_LOG_HISTORY_SCHEMA_VERSION = 1
 TASK_LOG_HISTORY_MAX_BYTES = 64 * 1024
 TASK_LOG_MAINTENANCE_INTERVAL_SECONDS = 300.0
 TASK_LOG_HISTORY_NAME_RE = re.compile(
-    r"^\.task-log-v1-(?P<kind>eject|reload|format|verify|delete|register|batch|import|staging_cleanup|cleaning)-(?P<digest>[0-9a-f]{64})\.json$"
+    r"^\.task-log-v1-(?P<kind>eject|reload|format|verify|delete|register|batch|import|staging_cleanup|cleaning|maintenance)-(?P<digest>[0-9a-f]{64})\.json$"
 )
 TAPE_SEARCH_DEFAULT_LIMIT = 100
 TAPE_SEARCH_MAX_LIMIT = 100
@@ -1711,7 +1720,7 @@ def tape_directory_snapshot(raw_path: str = "") -> dict:
     eject = eject_job_snapshot()
     if eject_job_active(eject):
         raise RuntimeError(f"退带任务 {eject.get('job_id')} 正在运行，目录浏览暂时锁定")
-    if ltfs_is_mounted() and (archive_job_active() or verify_job_active() or delete_job_active()):
+    if ltfs_is_mounted() and (archive_job_active() or verify_job_active() or delete_job_active() or maintenance_job_active()):
         raise RuntimeError("磁带任务运行中，目录浏览暂时锁定以避免磁带来回寻道")
     if not ltfs_is_mounted():
         service = ltfs_service_activity()
@@ -2448,6 +2457,70 @@ def reload_job_active(job: dict | None = None) -> bool:
     return (job or reload_job_snapshot()).get("status") in {"queued", "running"}
 
 
+def _blocked_maintenance_state() -> dict:
+    return {
+        "status": "failed",
+        "job_id": None,
+        "phase": "state-validation-failed",
+        "requires_manual_review": True,
+        "error": "回带任务状态无法安全读取，已阻止后续磁带操作",
+    }
+
+
+def maintenance_job_snapshot() -> dict:
+    """Read and validate the single persisted physical retension task."""
+    if os.path.abspath(os.fspath(MAINTENANCE_STATE_FILE.parent)) != os.path.abspath(os.fspath(JOBS_DIR)):
+        return _blocked_maintenance_state()
+    try:
+        data = _read_trusted_json_file(MAINTENANCE_STATE_FILE, maximum=MAX_DELETE_STATE_BYTES)
+    except FileNotFoundError:
+        return {"status": "none", "job_id": None, "requires_manual_review": False}
+    except (OSError, TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return _blocked_maintenance_state()
+    status = data.get("status")
+    phase = data.get("phase")
+    allowed = {
+        "queued": {"queued", "launch-uncertain", "waiting-for-operation-lock"},
+        "running": {"validating", "traveling", "retensioning"},
+        "passed": {"completed"},
+        "failed": {"operation-lock-busy", "preflight-failed", "retensioning", "failed", "launch-failed", "worker-interrupted", "state-validation-failed"},
+    }
+    job_id = data.get("job_id")
+    unit = data.get("unit")
+    if (
+        not isinstance(status, str) or status not in allowed
+        or not isinstance(phase, str) or phase not in allowed[status]
+        or not isinstance(job_id, str) or not re.fullmatch(r"\d{8}T\d{6}-[0-9a-f]{8}", job_id)
+        or not isinstance(unit, str) or unit != f"fnos-tape-maintenance-{job_id.lower()}.service"
+        or not isinstance(data.get("media_serial"), str)
+        or not isinstance(data.get("updated_at"), str) or not data["updated_at"]
+        or not isinstance(data.get("requires_manual_review", False), bool)
+    ):
+        return _blocked_maintenance_state()
+    try:
+        tape_catalog.safe_media_serial(data["media_serial"])
+    except ValueError:
+        return _blocked_maintenance_state()
+    if status in {"queued", "running", "passed"} and data.get("requires_manual_review") is True:
+        return _blocked_maintenance_state()
+    if status == "queued" and phase == "launch-uncertain":
+        try:
+            age = (datetime.now().astimezone() - datetime.fromisoformat(data["updated_at"])).total_seconds()
+        except (TypeError, ValueError):
+            return _blocked_maintenance_state()
+        if age >= ACTIVE_JOB_GRACE_SECONDS and not _transient_unit_absence_proven(unit):
+            return data
+    return reconcile_active_job(data, MAINTENANCE_STATE_FILE)
+
+
+def maintenance_job_active(job: dict | None = None) -> bool:
+    current = job or maintenance_job_snapshot()
+    return bool(
+        current.get("status") in {"queued", "running"}
+        or current.get("requires_manual_review") is True
+    )
+
+
 def format_job_snapshot() -> dict:
     try:
         data = json.loads(FORMAT_STATE_FILE.read_text(encoding="utf-8"))
@@ -2969,6 +3042,7 @@ PUBLIC_JOB_FIELDS = frozenset({
     "unwritten_bytes", "verified_files", "verified_bytes",
     "verified_written_files", "verification_completed_at",
     "physical_media_read_verified", "import_mode", "archive_filename",
+    "retension_attempted", "travel_attempted", "selected_partition", "partition_capacities_mib",
     "compression_level", "compression_format", "compression_engine",
     "compression_deflate_level",
 })
@@ -3709,6 +3783,7 @@ def any_tape_job_active(
     format_state = format_job_snapshot()
     cleanup = staging_cleanup_job_snapshot()
     verify = verify_job_snapshot()
+    maintenance = maintenance_job_snapshot()
     archive = archive_job_snapshot()
     batch = batch_job_snapshot()
     archive_is_ignored_handoff = bool(
@@ -3745,6 +3820,7 @@ def any_tape_job_active(
         format_state.get("requires_manual_review") is True,
         verify_job_active(verify),
         verify.get("requires_manual_review") is True,
+        maintenance_job_active(maintenance),
         delete_job_active(delete),
         delete.get("requires_manual_review") is True,
         staging_cleanup_job_active(cleanup),
@@ -3769,6 +3845,7 @@ TASK_LOG_TIMESTAMP_FIELDS = (
 TASK_LOG_CURRENT_STATE_FILES = (
     (EJECT_STATE_FILE, "eject"),
     (RELOAD_STATE_FILE, "reload"),
+    (MAINTENANCE_STATE_FILE, "maintenance"),
     (FORMAT_STATE_FILE, "format"),
     (VERIFY_STATE_FILE, "verify"),
     (DELETE_STATE_FILE, "delete"),
@@ -3803,6 +3880,7 @@ def _task_log_file_kind(name: str, current_files: dict[str, str]) -> tuple[str, 
         (".delete.state.json", "delete"),
         (".eject.state.json", "eject"),
         (".reload.state.json", "reload"),
+        (".maintenance.state.json", "maintenance"),
     ):
         if name.endswith(suffix):
             job_id = name[:-len(suffix)]
@@ -5086,12 +5164,19 @@ def _tape_search_parameters_from_query(query: str) -> tuple[str, int, int]:
 def progress_snapshot() -> dict:
     """Return worker-published state only; never inspect LTFS or the tape device."""
     archive = archive_job_snapshot()
+    maintenance_snapshot_fn = globals().get("maintenance_job_snapshot")
+    maintenance_snapshot = (
+        maintenance_snapshot_fn()
+        if callable(maintenance_snapshot_fn)
+        else {"status": "none"}
+    )
     snapshot = {
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "task_control": public_task_control(),
         "archive_job": public_job_state(archive),
         "eject_job": public_job_state(eject_job_snapshot()),
         "reload_job": public_job_state(reload_job_snapshot()),
+        "maintenance_job": public_job_state(maintenance_snapshot),
         "format_job": public_job_state(format_job_snapshot()),
         "verify_job": public_job_state(verify_job_snapshot()),
         "delete_job": public_delete_job_state(delete_job_snapshot()),
@@ -12164,6 +12249,7 @@ def _ensure_manual_review_resolution_idle(job_id: str, *, release_only: bool = F
     other_jobs = (
         reload_job_snapshot(),
         eject_job_snapshot(),
+        maintenance_job_snapshot(),
         format_job_snapshot(),
         verify_job_snapshot(),
         delete_job_snapshot(),
@@ -12252,6 +12338,7 @@ def _ensure_batch_manual_review_resolution_idle(job_id: str) -> None:
     other_jobs = (
         archive_job_snapshot(),
         eject_job_snapshot(),
+        maintenance_job_snapshot(),
         format_job_snapshot(),
         verify_job_snapshot(),
         delete_job_snapshot(),
@@ -14552,6 +14639,99 @@ def _require_recovery_media_control_idle(context: dict) -> None:
         raise RuntimeError("磁带操作锁仍被占用")
 
 
+def start_maintenance_job(data: dict) -> dict:
+    """Admit one physical retension for the exact known cartridge in the drive."""
+    if set(data) != {"confirm", "media_serial"} or data.get("confirm") is not True:
+        raise ValueError("必须明确确认回带维护，并提供介质序列号")
+    serial = tape_catalog.safe_media_serial(str(data.get("media_serial") or ""))
+    with TAPE_CONTROL_LOCK, tape_start_lock(), TAPE_BROWSE_LOCK, DEVICE_PROBE_LOCK:
+        _ensure_no_conflicting_tape_job()
+        if playback_activity_snapshot().get("active"):
+            raise RuntimeError("播放或缓存任务运行中，不能回带")
+        if not MAINTENANCE_WORKER.is_file() or MAINTENANCE_WORKER.is_symlink():
+            raise RuntimeError("回带 worker 不存在或不可信")
+        if ltfs_is_mounted() or ltfs_service_activity()["active"] not in {"inactive", "failed"}:
+            raise RuntimeError("LTFS 已挂载或正在切换状态，请先安全卸载")
+        known = known_media_catalog_record(serial)
+        if known is None:
+            raise RuntimeError("该介质尚未完成磁带目录登记，拒绝执行回带")
+        devices = run(["lsscsi", "-g"], timeout=8)
+        if not devices["ok"] or not any(re.search(r"\btape\b", line, re.I) for line in devices["output"].splitlines()):
+            raise RuntimeError("未检测到磁带机")
+        _st, nst_device, sg_device = detect_devices(devices["output"])
+        tape_reload_worker.require_drive(sg_device, EXPECTED_DRIVE_SERIAL)
+        media = inspect_media_identity()
+        if media.get("media_serial") != serial:
+            raise RuntimeError(f"当前磁带与所选介质不一致：实际 {media.get('media_serial') or 'unknown'}")
+        created = datetime.now().astimezone().isoformat(timespec="seconds")
+        job_id = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8]
+        unit = f"fnos-tape-maintenance-{job_id.lower()}"
+        history_path = JOBS_DIR / f"{job_id}.maintenance.state.json"
+        spec = {
+            "job_id": job_id,
+            "unit": unit + ".service",
+            "created_at": created,
+            "drive_serial": EXPECTED_DRIVE_SERIAL,
+            "nst_device": nst_device,
+            "sg_device": sg_device,
+            "media_serial": serial,
+            "state_file": str(MAINTENANCE_STATE_FILE),
+        }
+        JOBS_DIR.mkdir(parents=True, exist_ok=True, mode=0o750)
+        spec_path = JOBS_DIR / f"{job_id}.maintenance.json"
+        atomic_json_file(spec_path, spec)
+        spec_sha256 = hashlib.sha256(spec_path.read_bytes()).hexdigest()
+        state = {
+            **spec,
+            "status": "queued",
+            "phase": "queued",
+            "created_at": created,
+            "updated_at": created,
+            "media_serial": serial,
+            "retension_attempted": False,
+            "travel_attempted": False,
+            "requires_manual_review": False,
+            "message": "已建立回带任务，等待设备锁",
+        }
+        atomic_json_file(history_path, state)
+        _write_current_task_state(MAINTENANCE_STATE_FILE, state)
+        command = [
+            "systemd-run", "--unit=" + unit, "--collect", "--property=Type=exec",
+            "--property=NoNewPrivileges=yes", "--property=PrivateTmp=yes",
+            "--property=ProtectHome=yes", "--property=ProtectSystem=strict",
+            "--property=ReadWritePaths=" + f"{JOBS_DIR} {CHECKSUM_DIR} {OPERATION_LOCK.parent} {STAGING_OPERATION_LOCK.parent} /run",
+            "--property=ProtectKernelTunables=yes", "--property=ProtectKernelModules=yes",
+            "--property=ProtectControlGroups=yes", "--property=RestrictSUIDSGID=yes",
+            "--property=LockPersonality=yes", "--property=MemoryDenyWriteExecute=yes",
+            "--property=Restart=no", "--property=TimeoutStopSec=900",
+            "--property=RuntimeMaxSec=172800",
+            "--setenv=TAPE_MONITOR_APP_DIR=" + str(APP_DIR),
+            "--setenv=TAPE_MONITOR_JOBS_DIR=" + str(JOBS_DIR),
+            "--setenv=TAPE_MONITOR_MAINTENANCE_STATE=" + str(MAINTENANCE_STATE_FILE),
+            "--setenv=TAPE_MONITOR_CHECKSUM_DIR=" + str(CHECKSUM_DIR),
+            "--setenv=TAPE_MONITOR_OPERATION_LOCK=" + str(OPERATION_LOCK),
+            "--setenv=TAPE_MONITOR_STAGING_OPERATION_LOCK=" + str(STAGING_OPERATION_LOCK),
+            "--setenv=TAPE_MONITOR_MAINTENANCE_FLAG=" + str(MAINTENANCE_FLAG),
+            "--setenv=TAPE_MONITOR_LTFS_MOUNT=" + str(TAPE_MOUNT_DIR),
+            "--setenv=TAPE_MONITOR_LTFS_SERVICE=" + LTFS_SERVICE,
+            "--working-directory=" + str(APP_DIR),
+            "/usr/bin/python3", str(MAINTENANCE_WORKER), str(spec_path), spec_sha256,
+        ]
+        started = run(command, timeout=20)
+        if not started["ok"]:
+            observed = maintenance_job_snapshot()
+            if observed.get("job_id") == job_id and observed.get("status") in {"running", "passed", "failed"}:
+                state = observed
+            elif observed.get("job_id") == job_id and observed.get("status") == "queued":
+                # The worker may advance between this read and a replacement.
+                # Keep the original queued authority untouched; reconciliation
+                # will settle the exact unit without risking a second command.
+                state = {**observed, "message": "回带任务启动结果待确认；系统不会自动重复提交"}
+            else:
+                raise RuntimeError("回带任务启动状态与冻结任务不一致，需要检查任务日志")
+        return {**state, "launcher": started}
+
+
 def start_reload_job(data: dict) -> dict:
     """Admit a single mechanical LOAD only for an idle, initializing-required drive."""
     if set(data) != {"confirm"} or data.get("confirm") is not True:
@@ -15690,6 +15870,7 @@ def recover_batch_workflow_archive_authority_failure(
             ("登记", register_job_snapshot()),
             ("回读", verify_job_snapshot()),
             ("退带", eject_job_snapshot()),
+            ("回带", maintenance_job_snapshot()),
             ("删除", delete_job_snapshot()),
             ("格式化", format_job_snapshot()),
             ("导入", import_job_snapshot()),
@@ -16394,8 +16575,15 @@ def tape_capacity_snapshot(archive: dict, *, jobs=(), probe_idle: bool = False) 
         return fallback
     try:
         with tape_start_lock(), operation_lock():
+            maintenance_snapshot_fn = globals().get("maintenance_job_snapshot")
+            maintenance_snapshot = (
+                maintenance_snapshot_fn()
+                if callable(maintenance_snapshot_fn)
+                else {"status": "none"}
+            )
             current_jobs = (archive_job_snapshot(), verify_job_snapshot(), eject_job_snapshot(),
                             reload_job_snapshot(), delete_job_snapshot(), format_job_snapshot(),
+                            maintenance_snapshot,
                             batch_job_snapshot(), staging_cleanup_job_snapshot(),
                             register_job_snapshot(), import_job_snapshot())
             if any(j.get('status') in ('queued', 'running') or j.get('requires_manual_review')
@@ -16672,6 +16860,7 @@ def staging_snapshot() -> dict:
     unregistered = [item for item in entries if not item["registered"]]
     job = archive_job_snapshot()
     eject = eject_job_snapshot()
+    maintenance = maintenance_job_snapshot()
     verify = verify_job_snapshot()
     delete = delete_job_snapshot()
     register = register_job_snapshot()
@@ -16715,11 +16904,13 @@ def staging_snapshot() -> dict:
     batching = batch_job_active(batch)
     importing = import_job_active(import_job)
     cleaning = staging_cleanup_job_active(cleanup)
+    maintaining = maintenance_job_active(maintenance)
     manual_review = next((
         (label, state)
         for label, state in (
             ("归档", job),
             ("退带", eject),
+            ("回带维护", maintenance),
             ("回读校验", verify),
             ("目录移除", delete),
             ("SHA-256 登记", register),
@@ -16756,7 +16947,7 @@ def staging_snapshot() -> dict:
         item.pop("_archive_marked", None)
         item.pop("_cleanup_binding", None)
     access = tape_access_policy(tape_catalog.get_current_media(CHECKSUM_DIR) if mounted else {})
-    enabled = not access["read_only"] and mounted and bool(current_media_serial) and not MAINTENANCE_FLAG.exists() and manual_review is None and not any((batching, active, ejecting, verifying, deleting, registering, importing, cleaning)) and bool(eligible)
+    enabled = not access["read_only"] and mounted and bool(current_media_serial) and not MAINTENANCE_FLAG.exists() and manual_review is None and not any((batching, active, ejecting, maintaining, verifying, deleting, registering, importing, cleaning)) and bool(eligible)
     if access["read_only"]:
         reason = access["reason"]
     elif manual_review is not None:
@@ -16766,6 +16957,8 @@ def staging_snapshot() -> dict:
         reason = f"批处理队列 {batch.get('job_id')} 正在运行"
     elif ejecting:
         reason = f"退带任务 {eject.get('job_id')} 正在运行"
+    elif maintaining:
+        reason = f"回带任务 {maintenance.get('job_id')} 正在运行"
     elif verifying:
         reason = f"回读校验任务 {verify.get('job_id')} 正在运行"
     elif deleting:
@@ -16809,7 +17002,7 @@ def staging_snapshot() -> dict:
         "disk_total_bytes": usage.total,
         "disk_used_bytes": usage.used,
         "tape_capacity": tape_capacity_snapshot(job, probe_idle=True,
-            jobs=(job, eject, verify, delete, register, batch, import_job, cleanup, format_state)),
+            jobs=(job, eject, maintenance, verify, delete, register, batch, import_job, cleanup, format_state)),
         "ltfs_mounted": mounted,
         "staging_read_deferred": mount_identity_deferred,
         "staging_read_deferred_reason": mount_identity_error or None,
@@ -16821,6 +17014,7 @@ def staging_snapshot() -> dict:
         "archive_job": public_job_state(job),
         "eject_job": public_job_state(eject),
         "reload_job": public_job_state(reload_job_snapshot()),
+        "maintenance_job": public_job_state(maintenance),
         "verify_job": public_job_state(verify),
         "delete_job": public_delete_job_state(delete),
         "register_job": public_register_job_state(register),
@@ -17391,7 +17585,7 @@ class Handler(BaseHTTPRequestHandler):
             eject = eject_job_snapshot()
             if eject_job_active(eject):
                 raise RuntimeError(f"退带任务 {eject.get('job_id')} 正在运行，暂不允许下载")
-            if archive_job_active() or verify_job_active() or delete_job_active():
+            if archive_job_active() or verify_job_active() or delete_job_active() or maintenance_job_active():
                 raise RuntimeError("磁带任务运行中，暂不允许下载以避免磁带来回寻道")
             if not ltfs_is_mounted():
                 raise RuntimeError("LTFS 尚未挂载")
@@ -17401,7 +17595,7 @@ class Handler(BaseHTTPRequestHandler):
                 eject = eject_job_snapshot()
                 if eject_job_active(eject):
                     raise RuntimeError(f"退带任务 {eject.get('job_id')} 正在运行，暂不允许下载")
-                if archive_job_active() or verify_job_active() or delete_job_active():
+                if archive_job_active() or verify_job_active() or delete_job_active() or maintenance_job_active():
                     raise RuntimeError("磁带任务运行中，暂不允许下载以避免磁带来回寻道")
                 with open_regular_file_no_follow(TAPE_MOUNT_DIR, relative) as opened:
                     stream, file_info = opened
@@ -18115,6 +18309,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(200, "application/json; charset=utf-8", json_bytes(public_job_state(format_job_snapshot())))
         elif parsed.path == "/api/tape/verify-job":
             self.send_bytes(200, "application/json; charset=utf-8", json_bytes(public_job_state(verify_job_snapshot())))
+        elif parsed.path == "/api/tape/maintenance":
+            try:
+                snapshot = tape_maintenance.snapshot(
+                    CHECKSUM_DIR,
+                    current=tape_catalog.get_current_media(CHECKSUM_DIR),
+                    job=public_job_state(maintenance_job_snapshot()),
+                )
+                self.send_bytes(200, "application/json; charset=utf-8", json_bytes(snapshot))
+            except (ValueError, RuntimeError, OSError) as exc:
+                self.send_bytes(409, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
         elif parsed.path == "/api/tape/delete-job":
             self.send_bytes(200, "application/json; charset=utf-8", json_bytes(public_delete_job_state(delete_job_snapshot())))
         elif parsed.path == "/api/tape/checksums":
@@ -18375,13 +18579,15 @@ class Handler(BaseHTTPRequestHandler):
             "/api/tape/archive-workflow", "/api/tape/verify-workflow",
             "/api/tape/task-pause", "/api/tape/task-continue", "/api/tape/task-release",
             "/api/staging/register",
-            "/api/tape/reload", "/api/installation/settings",
+            "/api/tape/reload", "/api/tape/maintenance", "/api/installation/settings",
         }:
             guard = self.register_request_guard()
             if guard is not None:
                 code, message = guard
                 if parsed.path == "/api/tape/reload":
                     message = message.replace("登记请求", "重新装载请求")
+                elif parsed.path == "/api/tape/maintenance":
+                    message = message.replace("登记请求", "回带请求")
                 self.send_bytes(code, "application/json; charset=utf-8", json_bytes({"error": message}))
                 return
         playback_client_ip = None
@@ -18809,6 +19015,15 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == "/api/tape/reload":
                 try:
                     job = start_reload_job(self.read_json_body())
+                except ValueError as exc:
+                    self.send_bytes(400, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
+                except (RuntimeError, OSError) as exc:
+                    self.send_bytes(409, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
+                else:
+                    self.send_bytes(202, "application/json; charset=utf-8", json_bytes({"ok": True, "job": public_job_state(job)}))
+            elif parsed.path == "/api/tape/maintenance":
+                try:
+                    job = start_maintenance_job(self.read_json_body())
                 except ValueError as exc:
                     self.send_bytes(400, "application/json; charset=utf-8", json_bytes({"error": str(exc)}))
                 except (RuntimeError, OSError) as exc:

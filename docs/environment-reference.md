@@ -1,13 +1,13 @@
 # 现有环境变量完整索引
 
-Docker 当前配置以 [`.env.example`](../deploy/docker/.env.example) 和 [Docker 说明](../deploy/docker/README.md) 为准。`READ_ONLY=1` 映射为 `TAPE_MONITOR_READ_ONLY=1`，适用于物理写保护的专用读盘实例；容器内部路径固定，宿主机目录通过 Compose bind mount 配置。默认只映射 `HOME_DIR`（home）与 `STAGING_DIR`（暂存盘）两个宿主机目录，均须填写；其他持久化目录由 home 下的子目录承载。下面的 88 项表是历史原生部署基线，不是当前 Docker 配置表。
+Docker 当前配置以 [`.env.example`](../deploy/docker/.env.example) 和 [Docker 说明](../deploy/docker/README.md) 为准。`READ_ONLY=1` 映射为 `TAPE_MONITOR_READ_ONLY=1`，适用于物理写保护的专用读盘实例；容器内部路径固定，宿主机目录通过 Compose bind mount 配置。默认只映射 `HOME_DIR`（home）与 `STAGING_DIR`（暂存盘）两个宿主机目录，均须填写；其他持久化目录由 home 下的子目录承载。下面的 90 项表是当前原生部署参考，不是当前 Docker 配置表。
 
 独立首次配置页 `/setup` 和常驻设置页 `/#settings` 提供网页名称、二维码域名和单文件大小上限。`SITE_NAME` → `TAPE_MONITOR_SITE_NAME`，默认 `FnOS 磁带归档中心`；`PUBLIC_BASE_URL` → `TAPE_MONITOR_PUBLIC_BASE_URL`，默认 `http://BIND_IP:WEB_PORT`；`MAX_FILE_BYTES` → `TAPE_MONITOR_MAX_FILE_BYTES`。页面保存值优先于环境变量默认值，存放在持久化校验目录的 `.installation-settings.json`。修改 Docker 默认变量需要重建容器；页面保存立即用于新操作。已有旧配置的实例升级后直接进入主界面，旧 `/#install` 书签自动转到设置页。
 
 
 本文记录盘点时的生产基线；初始 GitHub 源码曾将网络默认值收紧为 loopback，并替换域名/序列号。参见历史 [初始版本指纹](history/initial-release-manifest.json)。
 
-基线：2026-09-09 部署源码；**88 个唯一变量，主 Web 进程显式设置 40 个**。源文件位置对应历史 [源码指纹](history/source-manifest.json)。这不是建议用户填写 88 项配置的表单。
+基线：2026-09-09 部署源码并补充回带维护配置；**90 个唯一变量，主 Web 进程显式设置 40 个**。源文件位置对应历史 [源码指纹](history/source-manifest.json)。这不是建议用户填写 90 项配置的表单。
 
 “源码默认表达式”是 AST 提取的 `os.environ.get()` 第二个参数；“主进程显式值”来自主服务进程环境，`未设置` 表示由该模块按默认表达式计算。二者都不等于已经完成 `min/max`、类型转换后的最终数值；表中注明主要约束。其他 worker 的进程环境未按此表假定相同。
 
@@ -55,6 +55,8 @@ Docker 当前配置以 [`.env.example`](../deploy/docker/.env.example) 和 [Dock
 | `TAPE_MONITOR_MAX_TOTAL_BYTES` | `str(1024 * 1024 ** 3)` | `1099511627776` | 字节；暂存总配额。 | `tape_monitor.py:130` |
 | `TAPE_MONITOR_MIN_FREE_BYTES` | `str(10 * 1024 ** 3)` | `10737418240` | 字节；暂存最低空闲。 | `tape_monitor.py:131` |
 | `TAPE_MONITOR_PREMOUNT_CACHE_SECONDS` | `'4'` | 未设置 | 挂载前缓存秒数。 | `tape_monitor.py:113` |
+| `TAPE_MONITOR_RETENSION_INTERVAL_DAYS` | `'365'` | 未设置 | 回带周期天数；代码限制为 1–3650。 | `tape_maintenance.py:21` |
+| `TAPE_MONITOR_RETENSION_WARNING_DAYS` | `'30'` | 未设置 | 提前提醒天数；不能大于回带周期。 | `tape_maintenance.py:25` |
 
 ## 4. 锁、helper 和回读隔离
 
@@ -140,7 +142,7 @@ Docker 当前配置以 [`.env.example`](../deploy/docker/.env.example) 和 [Dock
 
 ## 表外的配置边界
 
-- LTFS 挂载脚本、systemd unit/drop-in、模块加载配置、代理/认证和设备权限不在 88 项变量里。
+- LTFS 挂载脚本、systemd unit/drop-in、模块加载配置、代理/认证和设备权限不在 90 项变量里。
 - `tape_reload_worker.py` 的脚本位置、reload 状态文件名等仍由其他路径派生或固定，不能据此假定存在同名环境变量。
 - 当前没有统一的 SG/NST 设备、GPU 编码器、日志保留天数、任务超时等环境变量。配置未实现的变量不会自动生效。
 - 默认表达式、全部 worker 环境传播、systemd 路径授权和 LTFS helper 应作为一个整体迁移，详见 [配置清单](configuration-checklist.md)。
