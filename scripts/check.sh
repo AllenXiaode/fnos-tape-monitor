@@ -12,6 +12,7 @@ export PYTHONPATH="$project_root/app:$project_root/tests${PYTHONPATH:+:$PYTHONPA
 "$python_bin" -m unittest discover -s tests -p 'test_*.py' -q
 "$node_bin" --check app/web/play.js
 "$node_bin" --check app/web/settings.js
+"$node_bin" --check app/web/movies.js
 for check in tests/ui/test_*.js; do
   "$node_bin" "$check"
 done

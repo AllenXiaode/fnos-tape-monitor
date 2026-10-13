@@ -211,7 +211,7 @@ def snapshot(root: Path = tape_catalog.DEFAULT_ROOT, *, current: dict | None = N
         "due_count": counts["overdue"],
         "current_media": current_media or None,
         "job": dict(job or {"status": "none", "job_id": None}),
-        "semantics": "LTFS 两个分区共用 BOT/EOT 端点但属于不同 wrap；回带先核对双分区，再选择容量较大的分区执行：带头 → 逻辑末端 → 带头；默认周期 365 天。",
+        "semantics": "回带先核对 LTFS 双分区，再选择容量较大的分区执行：带头 → 逻辑末端 → 带头；默认周期 365 天。",
     }
 
 

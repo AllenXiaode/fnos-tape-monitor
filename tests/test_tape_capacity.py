@@ -81,6 +81,7 @@ class ArithmeticTests(unittest.TestCase):
 
     def test_mount_identity_reads_only_kernel_metadata_not_root_stats(self):
         values = {'/proc/sys/kernel/random/boot_id': 'boot-1',
+                  '/proc/1/mountinfo': '34 20 0:41 / /mnt/tape-ltfs rw - fuse.ltfs ltfs rw',
                   '/proc/self/mountinfo': '34 20 0:41 / /mnt/tape-ltfs rw - fuse.ltfs ltfs rw'}
         with patch.object(Path, 'read_text', lambda p: values[str(p)]), patch.object(Path, 'stat', side_effect=AssertionError('no LTFS stats')):
             first = capacity.mount_key(Path('/mnt/tape-ltfs'))
@@ -88,6 +89,49 @@ class ArithmeticTests(unittest.TestCase):
             values['/proc/sys/kernel/random/boot_id'] = 'boot-2'
             self.assertNotEqual(first, capacity.mount_key(Path('/mnt/tape-ltfs')))
             values['/proc/self/mountinfo'] = ''
+            self.assertIsNone(capacity.mount_key(Path('/mnt/tape-ltfs')))
+
+
+class MountNamespaceTests(unittest.TestCase):
+    def setUp(self):
+        self.host = '34 20 0:41 / /mnt/tape-ltfs rw,relatime shared:9 - fuse.ltfs ltfs rw'
+        self.local = '81 60 0:41 / /mnt/tape-ltfs ro,relatime - fuse.ltfs ltfs rw'
+        self.values = {'/proc/sys/kernel/random/boot_id': 'boot-1',
+                       '/proc/1/mountinfo': self.host,
+                       '/proc/self/mountinfo': self.local}
+
+    def key(self):
+        with patch.object(Path, 'read_text', lambda p: self.values[str(p)]):
+            return capacity.mount_key(Path('/mnt/tape-ltfs'))
+
+    def test_worker_and_web_namespace_share_capacity_baseline(self):
+        first = self.key()
+        self.assertIsNotNone(first)
+        self.values['/proc/self/mountinfo'] = self.host
+        self.assertEqual(first, self.key())
+        job = writing(tape_capacity_baseline=baseline(mount_key=first))
+        self.assertEqual(capacity.from_job(job, 'TAPE001', self.key())['free'], 450)
+
+    def test_host_remount_invalidates_old_baseline(self):
+        first = self.key()
+        self.values['/proc/1/mountinfo'] = self.host.replace('34 20', '35 20')
+        self.assertNotEqual(first, self.key())
+
+    def test_missing_mismatched_stacked_and_malformed_mounts_fail_closed(self):
+        for value in ('', self.local.replace('0:41', '0:42'),
+                      self.local + '\n' + self.local, '34 20 0:41 / /mnt/tape-ltfs rw'):
+            with self.subTest(value=value):
+                self.values['/proc/self/mountinfo'] = value
+                self.assertIsNone(self.key())
+
+    def test_transition_during_snapshot_fails_closed(self):
+        with patch.object(Path, 'read_text', side_effect=[
+            'boot-1', self.host, self.local, self.host.replace('34 20', '35 20')
+        ]):
+            self.assertIsNone(capacity.mount_key(Path('/mnt/tape-ltfs')))
+
+    def test_inaccessible_host_mountinfo_disables_optional_estimate(self):
+        with patch.object(Path, 'read_text', side_effect=PermissionError):
             self.assertIsNone(capacity.mount_key(Path('/mnt/tape-ltfs')))
 
 

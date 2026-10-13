@@ -41,6 +41,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import tape_catalog
+import movie_library
 from tape_devices import configured_devices, read_only_mode, require_write_mode, READ_ONLY_REASON
 import tape_capacity
 import archive_root
@@ -1751,7 +1752,7 @@ def tape_directory_snapshot(raw_path: str = "") -> dict:
         eject = eject_job_snapshot()
         if eject_job_active(eject):
             raise RuntimeError(f"退带任务 {eject.get('job_id')} 正在运行，目录浏览暂时锁定")
-        if archive_job_active() or verify_job_active() or delete_job_active() or staging_cleanup_job_active():
+        if archive_job_active() or verify_job_active() or delete_job_active() or staging_cleanup_job_active() or maintenance_job_active():
             raise RuntimeError("磁带任务运行中，目录浏览暂时锁定以避免磁带来回寻道")
         entries = []
         for child in target.iterdir():
@@ -17368,7 +17369,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:")
         for name, value in (extra_headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
@@ -18141,6 +18142,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if movie_library.handle_get(self, parsed, _catalog_file_search_entries, CHECKSUM_DIR, WEB_DIR):
+            return
         if parsed.path in {"/", "/setup", "/setup/"}:
             try:
                 settings = installation_settings_snapshot()

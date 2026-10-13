@@ -2,12 +2,11 @@
 """Run one serialized physical tape exercise operation.
 
 The IBM LTO SCSI ``retension`` bit is not a reliable proof of transport
-motion on the target drive.  LTFS partitions use different wraps but share the
-same longitudinal BOT and EOT, so one complete partition travel moves the
-whole reel along its length without reading the other partition block by block.
-This worker checks both partition boundaries, chooses the larger partition
-(normally the data partition), and records the selected leg: partition select
--> BOT -> EOD -> BOT.
+motion on the target drive.  LTFS partitions share the same longitudinal BOT
+and EOT, so the anti-stiction operation only needs one complete partition
+travel.  This worker checks both partition boundaries, chooses the larger
+partition (normally the data partition), and records the selected leg:
+partition select -> BOT -> EOD -> BOT.
 """
 from __future__ import annotations
 

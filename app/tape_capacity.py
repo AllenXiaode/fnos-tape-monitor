@@ -7,17 +7,39 @@ from pathlib import Path
 import shutil
 
 
+def _mount_record(text: str, mount_dir: Path) -> tuple | None:
+    matches = []
+    for line in text.splitlines():
+        before, separator, after = line.partition(' - ')
+        fields, filesystem = before.split(), after.split()
+        if len(fields) < 5 or fields[4] != str(mount_dir):
+            continue
+        if not separator or len(fields) < 6 or len(filesystem) < 3:
+            return None
+        # Mount/parent IDs and ro/rw/propagation flags differ across systemd
+        # namespaces. Device, root, target, filesystem type and source do not.
+        matches.append((tuple(fields[:5]), tuple(fields[2:5] + filesystem[:2])))
+    # A stacked/ambiguous mount must not select a stale hidden mount by order.
+    return matches[0] if len(matches) == 1 else None
+
+
 def mount_key(mount_dir: Path) -> str | None:
-    """Kernel metadata only: no stat, directory walk, or device command on LTFS."""
+    """Shared host mount identity; reads /proc only, never touches LTFS."""
     try:
         boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
-        for line in Path('/proc/self/mountinfo').read_text().splitlines():
-            fields = line.split()
-            if len(fields) > 6 and fields[4] == str(mount_dir) and boot:
-                return hashlib.sha256((boot + '|' + '|'.join(fields[:6])).encode()).hexdigest()
+        host_path = Path('/proc/1/mountinfo')
+        host = _mount_record(host_path.read_text(), mount_dir)
+        local = _mount_record(Path('/proc/self/mountinfo').read_text(), mount_dir)
+        if not boot or not host or not local or host[1] != local[1]:
+            return None
+        # Keep the host's mount ID in the key so a real unmount/remount still
+        # invalidates the baseline. Check again for a transition while reading.
+        if _mount_record(host_path.read_text(), mount_dir) != host:
+            return None
+        value = '|'.join((boot, *host[0], *host[1]))
+        return 'host-v2:' + hashlib.sha256(value.encode()).hexdigest()
     except OSError:
-        pass
-    return None
+        return None
 
 
 def valid(value: object) -> bool:
